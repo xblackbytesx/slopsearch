@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Settings · slopsearch{% endblock %}
+{% block topbar %}{% include "topbar.html" %}{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<header class="page-header">
+  <h1>Settings</h1>
+  {% if email.is_some() %}<p class="lede">Saved in your account, so they follow you to every browser you sign in on.</p>
+  {% else %}<p class="lede">Saved in a cookie in this browser only. The server keeps nothing about you.</p>{% endif %}
+</header>
+{% if let Some(n) = notice %}<p class="notice ok" role="status">{{ n }}</p>{% endif %}
+
+<section class="panel">
+  <h2>Search</h2>
+  <form method="post" action="/settings" class="form">
+    <fieldset>
+      <legend>Theme</legend>
+      <div class="segmented">
+        <label><input type="radio" name="theme" value="auto"{% if prefs.theme_str() == "auto" %} checked{% endif %}><span>System</span></label>
+        <label><input type="radio" name="theme" value="light"{% if prefs.theme_str() == "light" %} checked{% endif %}><span>Light</span></label>
+        <label><input type="radio" name="theme" value="dark"{% if prefs.theme_str() == "dark" %} checked{% endif %}><span>Dark</span></label>
+      </div>
+    </fieldset>
+
+    <label class="field">Region <span class="hint">Results lean toward this country and language.</span>
+      <select name="region">
+        {% for (code, label) in regions %}<option value="{{ code }}"{% if *code == prefs.region %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+
+    <fieldset>
+      <legend>Safe search</legend>
+      <div class="segmented">
+        <label><input type="radio" name="safe_search" value="off"{% if prefs.safe_search_str() == "off" %} checked{% endif %}><span>Off</span></label>
+        <label><input type="radio" name="safe_search" value="moderate"{% if prefs.safe_search_str() == "moderate" %} checked{% endif %}><span>Moderate</span></label>
+        <label><input type="radio" name="safe_search" value="strict"{% if prefs.safe_search_str() == "strict" %} checked{% endif %}><span>Strict</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>AI answer</legend>
+      <label class="choice"><input type="radio" name="ai" value="auto"{% if prefs.ai_str() == "auto" %} checked{% endif %}> <span>For questions <span class="hint">when the search reads like a question</span></span></label>
+      <label class="choice"><input type="radio" name="ai" value="always"{% if prefs.ai_str() == "always" %} checked{% endif %}> <span>Always</span></label>
+      <label class="choice"><input type="radio" name="ai" value="on_request"{% if prefs.ai_str() == "on_request" %} checked{% endif %}> <span>Only when I ask <span class="hint">an Ask button above the results</span></span></label>
+    </fieldset>
+
+    {% if models.len() > 1 %}
+    <label class="field">AI model <span class="hint">Who writes your answers.</span>
+      <select name="model">
+        <option value=""{% if prefs.model.is_empty() %} selected{% endif %}>Default ({{ default_model }})</option>
+        {% for (value, label) in models %}<option value="{{ value }}"{% if *value == prefs.model %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+
+    <label class="choice"><input type="checkbox" name="new_tab" value="1"{% if prefs.new_tab %} checked{% endif %}> <span>Open results in a new tab</span></label>
+
+    <button type="submit" class="primary">Save preferences</button>
+  </form>
+</section>
+
+<section class="panel" id="sites" aria-labelledby="sites-title">
+  <h2 id="sites-title">Sites</h2>
+  <p class="hint">Raise sites you trust, lower or block the ones you do not. Use the <span aria-hidden="true">···</span> menu beside a result, or add one here. Up to {{ max_sites }}{% if email.is_none() %}, kept in this browser{% endif %}.</p>
+  {% if !sites.is_empty() %}
+  <ul class="rule-list">
+    {% for (d, label) in sites %}
+    <li><span class="rule-domain">{{ d }}</span> <span class="badge">{{ label }}</span>
+      <form method="post" action="/prefs/site"><input type="hidden" name="domain" value="{{ d }}"><button type="submit" name="rule" value="clear" class="compact quiet">Remove</button></form></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if sites.len() < max_sites %}
+  <form method="post" action="/prefs/site" class="field-row">
+    <label class="field grow">Site <input type="text" name="domain" placeholder="example.org" required maxlength="300" autocapitalize="off" spellcheck="false"></label>
+    <label class="field">Rule <select name="rule"><option value="raise">Raise</option><option value="lower">Lower</option><option value="block">Block</option></select></label>
+    <button type="submit">Add</button>
+  </form>
+  {% endif %}
+  {% if !instance_sites.is_empty() %}
+  <details class="instance-rules"><summary>This search engine's own rules ({{ instance_sites.len() }})</summary>
+    <p class="hint">Set by the admin for everyone. Your own rule for the same site replaces it.</p>
+    <ul class="rule-list">{% for (d, label) in instance_sites %}<li><span class="rule-domain">{{ d }}</span> <span class="badge">{{ label }}</span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+
+<section class="panel" id="sources" aria-labelledby="sources-title">
+  <h2 id="sources-title">Sources and privacy</h2>
+  {% if privacy.groups.is_empty() %}<p>No search sources are switched on yet.</p>{% else %}{% include "privacy.html" %}{% endif %}
+  <p class="hint">The admin of this search engine chooses the sources.</p>
+</section>
+
+{% if let Some(e) = email %}
+<section class="panel">
+  <h2>Account</h2>
+  <form method="post" action="/settings/account" class="form">
+    <label class="field">Email <input type="email" value="{{ e }}" disabled></label>
+    <label class="field">Name <input type="text" name="name" value="{{ name }}" maxlength="60" autocomplete="nickname"></label>
+    <button type="submit">Save</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Password</h2>
+  <form method="post" action="/settings/password" class="form">
+    <label class="field">Current password <input type="password" name="current" autocomplete="current-password" required></label>
+    <label class="field">New password <input type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+    <label class="field">New password again <input type="password" name="password2" minlength="10" autocomplete="new-password" required></label>
+    <button type="submit">Change password</button>
+  </form>
+</section>
+<form method="post" action="/logout" class="signout"><button type="submit" class="quiet">Sign out</button></form>
+{% endif %}
+{% endblock %}

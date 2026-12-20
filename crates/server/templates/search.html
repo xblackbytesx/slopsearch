@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ query }} · slopsearch{% endblock %}
+{% block topbar %}
+<header class="topbar with-search">
+  <a class="brand" href="/" aria-label="slopsearch home">{% include "logo.html" %}<span class="wordmark">slopsearch</span></a>
+  {% include "searchbox.html" %}
+  {% include "nav.html" %}
+</header>
+{% endblock %}
+{% block main_class %}serp{% endblock %}
+{% block content %}
+<div class="serp-grid">
+  <div class="serp-main">
+    {% if privacy.is_some() %}{% include "privacy_note.html" %}{% endif %}
+    {% if let Some(i) = instant %}{% include "instant.html" %}{% endif %}
+    {% match shape %}
+    {% when Shape::Results %}
+    <h1 class="visually-hidden">Results for {{ query }}</h1>
+    {% if let Some(card) = ai_card %}{% include "ai_card.html" %}{% endif %}
+    {% if let Some(ask) = ask %}{% include "ai_ask.html" %}{% endif %}
+    {{ list|safe }}
+    {% when Shape::NoneEnabled %}
+    <section class="empty-state" aria-labelledby="empty-title">
+      <h1 id="empty-title">No search providers are on</h1>
+      <p>No source is switched on, so there are no results for <q>{{ query }}</q>.</p>
+      {% if chrome.admin %}<p><a href="/admin/providers">Turn providers on under Admin</a>.</p>{% else %}<p class="hint">Ask the admin of this search engine to turn some on.</p>{% endif %}
+    </section>
+    {% when Shape::NoResults %}
+    <section class="empty-state" aria-labelledby="empty-title">
+      <h1 id="empty-title">No results for <q>{{ query }}</q></h1>
+      <p>Try fewer or different words.</p>
+      {{ list|safe }}
+    </section>
+    {% when Shape::NoAnswer %}
+    <section class="empty-state" aria-labelledby="empty-title">
+      <h1 id="empty-title">No source answered</h1>
+      <p>None of the search sources answered in time. Try again in a moment.</p>
+      {{ list|safe }}
+    </section>
+    {% when Shape::Limited %}
+    <section class="empty-state" aria-labelledby="empty-title">
+      <h1 id="empty-title">Slow down a little</h1>
+      <p>Too many searches came from your network in the last minute. Wait a moment and search again.</p>
+      {% if chrome.open && chrome.user.is_none() %}<p class="hint">Signed-in accounts are not limited.</p>{% endif %}
+    </section>
+    {% endmatch %}
+  </div>
+  {% match infobox %}
+  {% when Some(InfoboxView::Ready(summary)) %}{% include "infobox.html" %}
+  {% when Some(InfoboxView::Later(q)) %}<aside class="infobox loading" hx-get="/infobox?{{ q }}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"></aside>
+  {% when None %}
+  {% endmatch %}
+</div>
+{% endblock %}

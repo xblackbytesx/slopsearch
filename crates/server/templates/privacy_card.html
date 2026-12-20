@@ -1,0 +1,8 @@
+<aside class="privacy-card" id="privacy-card" aria-labelledby="privacy-title">
+  <h2 id="privacy-title">How your searches stay private</h2>
+  {% include "privacy.html" %}
+  <div class="privacy-actions">
+    <form method="post" action="/privacy/seen" hx-post="/privacy/seen" hx-target="#privacy-card" hx-swap="outerHTML"><button type="submit" class="compact">Got it</button></form>
+    <a href="/settings#sources">More in Settings</a>
+  </div>
+</aside>

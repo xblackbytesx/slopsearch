@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Join · slopsearch{% endblock %}
+{% block main_class %}narrow auth{% endblock %}
+{% block content %}
+<section class="panel auth-panel">
+  <header class="auth-head">
+    <a class="brand big" href="/">{% include "logo.html" %}<span class="wordmark">slopsearch</span></a>
+    {% if valid %}<p class="meta">You were invited{% if admin %} as an admin{% endif %}. Create your account.</p>{% endif %}
+  </header>
+  {% if let Some(e) = error %}<p class="notice error" role="alert">{{ e }}</p>{% endif %}
+  {% if valid %}
+  <form method="post" action="/invite/{{ token }}" class="form">
+    <label class="field">Email <input type="email" name="email" value="{{ email }}" autocomplete="username" required autofocus></label>
+    <label class="field">Name <input type="text" name="name" value="{{ name }}" maxlength="60" autocomplete="nickname"></label>
+    <label class="field">Password <input type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+    <label class="field">Password again <input type="password" name="password2" minlength="10" autocomplete="new-password" required></label>
+    <button type="submit" class="primary">Create account</button>
+  </form>
+  {% else %}
+  <p>This invite link is used up or has expired. Ask for a new one.</p>
+  {% endif %}
+</section>
+{% endblock %}

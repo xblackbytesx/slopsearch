@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Sign in · slopsearch{% endblock %}
+{% block main_class %}narrow auth{% endblock %}
+{% block content %}
+<section class="panel auth-panel">
+  <header class="auth-head">
+    <a class="brand big" href="/">{% include "logo.html" %}<span class="wordmark">slopsearch</span></a>
+    {% if chrome.open %}<p class="meta">Signing in is optional here. It keeps your preferences in your account instead of this browser.</p>
+    {% else %}<p class="meta">This search engine is private. Sign in to use it.</p>{% endif %}
+  </header>
+  {% if let Some(e) = error %}<p class="notice error" role="alert">{{ e }}</p>{% endif %}
+  <form method="post" action="/login" class="form">
+    <label class="field">Email <input type="email" name="email" value="{{ email }}" autocomplete="username" required autofocus></label>
+    <label class="field">Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+  <p class="hint">New here? Accounts are by invitation from an admin.</p>
+</section>
+{% endblock %}

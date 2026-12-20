@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Providers · slopsearch{% endblock %}
+{% block topbar %}{% include "topbar.html" %}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% let tab = "providers" %}
+<header class="page-header">
+  <p class="eyebrow">Admin</p>
+  <h1>Search providers</h1>
+  <p class="lede">Every search asks the providers that are on, all at once, and merges what they find. Weight decides who leads when they disagree. Keys are stored encrypted and never shown again.</p>
+  {% include "admin_tabs.html" %}
+</header>
+{% if let Some(n) = notice %}<p class="notice ok" role="status">{{ n }}</p>{% endif %}
+<section class="panel privacy-panel" aria-labelledby="icons-title">
+  <h2 id="icons-title">Site icons</h2>
+  <p class="hint">Small site icons beside each result. This server fetches them, so visitors' browsers never contact result sites, but each results page then tells up to 20 sites that someone here searched for something they rank for. Icons are cached for a week.</p>
+  <form method="post" action="/admin/privacy" class="field-row">
+    <label class="choice switch"><input type="checkbox" name="favicons" value="1"{% if favicons %} checked{% endif %}> <span>Show site icons</span></label>
+    <button type="submit" class="compact">Save</button>
+  </form>
+</section>
+<div class="cards">
+{% for c in cards %}
+<section class="panel provider{% if !c.enabled %} off{% endif %}" aria-labelledby="p-{{ c.slug }}">
+  <header class="provider-head">
+    <h2 id="p-{{ c.slug }}">{{ c.name }}</h2>
+    <span class="badge{% if c.paid || c.scraped %} warn{% endif %}">{% if c.paid %}Paid{% else if c.scraped %}Scraped{% else %}Free{% endif %}</span>
+    {% if c.enabled %}<span class="badge ok">On</span>{% else %}<span class="badge">Off</span>{% endif %}
+  </header>
+  <p class="hint">{{ c.about }}</p>
+  {% if let Some(s) = c.spent %}<p class="notice error">Used up: {{ s }}</p>{% endif %}
+  {% if let Some(t) = c.challenged %}<p class="notice error">Asked for a bot check; resting until {{ t }}. Each further check doubles the rest, up to 6 hours. {% if c.proxy.is_none() %}A proxy (below) moves this traffic off this server's address.{% endif %}</p>{% endif %}
+
+  <div class="usage">
+    <span><strong>{{ c.requests }}</strong> searches this month{% if c.errors > 0 %}, {{ c.errors }} failed{% endif %}</span>
+    {% if let Some(p) = c.used_pct %}<meter min="0" max="100" low="70" high="90" optimum="0" value="{{ p }}" aria-label="Budget used">{{ p }}%</meter><span class="meta">{{ p }}% of {{ c.budget }}</span>{% endif %}
+  </div>
+  {% if let Some(e) = c.last_error %}<p class="meta">Last error ({{ c.last_error_day }}): {{ e }}</p>{% endif %}
+
+  {% if let Some(k) = c.key %}
+  <div class="key-row">
+    <form method="post" action="/admin/providers/{{ c.slug }}/key" class="field-row">
+      <input type="password" name="key" autocomplete="off" aria-label="{{ c.name }} API key" placeholder="{% if k.saved %}Key saved; paste a new one to replace it{% else %}Paste the API key{% endif %}" required>
+      <button type="submit">Save key</button>
+    </form>
+    {% if k.saved %}<form method="post" action="/admin/providers/{{ c.slug }}/key/delete" data-confirm="Remove the {{ c.name }} key?{% if k.required %} The provider is turned off.{% endif %}"><button type="submit" class="compact quiet danger">Remove key</button></form>{% endif %}
+  </div>
+  {% if k.unreadable %}<p class="notice error">The saved key cannot be decrypted (was SLOPSEARCH_SECRET_KEY changed?). Paste it again.</p>
+  {% else if !k.saved %}{% if let Some(n) = k.fallback_note %}<p class="meta">{{ n }}</p>{% endif %}{% endif %}
+  {% endif %}
+
+  <details class="proxy"{% if c.proxy.is_some() || c.proxy_unreadable %} open{% endif %}>
+    <summary>Egress proxy{% if let Some(p) = c.proxy %}: <code>{{ p }}</code>{% endif %}</summary>
+    <p class="hint">Send this provider's requests through a proxy (for example a VPN container), so it sees the proxy's address instead of this server's. Use <code>socks5h://</code> to resolve names at the proxy too. If the proxy is down, this provider fails; it is never asked directly instead.</p>
+    {% if c.proxy_unreadable %}<p class="notice error">The saved proxy cannot be decrypted (was SLOPSEARCH_SECRET_KEY changed?), so this provider is not used. Save it again or remove it.</p>{% endif %}
+    <form method="post" action="/admin/providers/{{ c.slug }}/proxy" class="field-row">
+      <input type="text" name="proxy" autocomplete="off" spellcheck="false" aria-label="{{ c.name }} proxy URL" placeholder="socks5h://gluetun:1080" required>
+      <button type="submit">Save proxy</button>
+    </form>
+    {% if c.proxy.is_some() || c.proxy_unreadable %}<form method="post" action="/admin/providers/{{ c.slug }}/proxy/delete"><button type="submit" class="compact quiet danger">Remove proxy</button></form>{% endif %}
+  </details>
+
+  <form method="post" action="/admin/providers/{{ c.slug }}" class="settings-grid">
+    <label class="choice switch"><input type="checkbox" name="enabled" value="1"{% if c.enabled %} checked{% endif %}> <span>Use this provider</span></label>
+    <label class="field">Weight <input type="number" name="weight" value="{{ c.weight }}" min="0.1" max="5" step="0.1" required></label>
+    <label class="field">Time limit (ms) <input type="number" name="deadline_ms" value="{{ c.deadline_ms }}" min="200" max="3000" step="100" required></label>
+    <label class="field">Monthly budget <input type="number" name="budget" value="{{ c.budget }}" min="0" step="1" placeholder="No limit"></label>
+    <button type="submit" class="primary">Save</button>
+  </form>
+
+  <div class="provider-actions">
+    <form method="post" action="/admin/providers/{{ c.slug }}/test" hx-post="/admin/providers/{{ c.slug }}/test" hx-target="#test-{{ c.slug }}" hx-swap="innerHTML"><button type="submit" class="compact">Test</button></form>
+    <form method="post" action="/admin/providers/{{ c.slug }}/reset"><button type="submit" class="compact quiet">Reset</button></form>
+    <div id="test-{{ c.slug }}" class="test-result" aria-live="polite"></div>
+  </div>
+</section>
+{% endfor %}
+</div>
+{% endblock %}

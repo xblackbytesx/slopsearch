@@ -1,0 +1,14 @@
+<section class="ai-card" id="ai-slot" data-stream="{{ card.stream }}" aria-labelledby="ai-label">
+  <header class="ai-head">
+    <span class="ai-badge" id="ai-label">AI answer</span>
+    <span class="ai-model">{{ card.model }}</span>
+    <span class="ai-meta" data-meta></span>
+  </header>
+  <div class="ai-body" data-answer aria-live="polite"></div>
+  <p class="ai-status" data-status>Asking {{ card.model }}...</p>
+  <noscript><p class="hint">AI answers need JavaScript.</p></noscript>
+  <footer class="ai-foot">
+    <form method="post" action="/answer/{{ card.key }}/regenerate" hx-post="/answer/{{ card.key }}/regenerate" hx-target="#ai-slot" hx-swap="outerHTML"><button type="submit" class="compact quiet">Regenerate</button></form>
+    <span class="hint">AI can be wrong; check the sources.</span>
+  </footer>
+</section>

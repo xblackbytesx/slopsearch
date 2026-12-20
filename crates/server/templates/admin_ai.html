@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}AI answers · slopsearch{% endblock %}
+{% block topbar %}{% include "topbar.html" %}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% let tab = "ai" %}
+<header class="page-header">
+  <p class="eyebrow">Admin</p>
+  <h1>AI answers</h1>
+  <p class="lede">A short answer above the results, written from the top results by a model on any OpenAI-compatible server (Converge, llama-swap, OpenRouter). Answers are cached and shared; the query text is never stored.</p>
+  {% include "admin_tabs.html" %}
+</header>
+{% if let Some(n) = notice %}<p class="notice ok" role="status">{{ n }}</p>{% endif %}
+
+<div class="with-aside">
+<div class="stack">
+  {% if any_models %}
+  <section class="panel" aria-labelledby="models-title">
+    <h2 id="models-title">Models</h2>
+    <p class="hint">The default answers everyone. People may switch to the other ticked models in their Settings.{% if default_label.is_none() %} <strong>AI answers are off until you pick a default.</strong>{% endif %}</p>
+    <form method="post" action="/admin/ai/models" class="form">
+      <table class="models">
+        <thead><tr><th scope="col">Model</th><th scope="col">People may pick</th><th scope="col">Default</th></tr></thead>
+        <tbody>
+          {% for c in connections %}{% for m in c.models %}
+          <tr>
+            <th scope="row"><span class="model-name">{{ m.model }}</span> <span class="meta">{{ c.name }}</span></th>
+            <td><input type="checkbox" name="enabled" value="{{ m.value }}" aria-label="People may pick {{ m.model }}"{% if m.enabled %} checked{% endif %}></td>
+            <td><input type="radio" name="default" value="{{ m.value }}" aria-label="Default: {{ m.model }}"{% if m.is_default %} checked{% endif %}></td>
+          </tr>
+          {% endfor %}{% endfor %}
+          <tr><th scope="row" colspan="2">No AI answers</th><td><input type="radio" name="default" value="" aria-label="No AI answers"{% if default_label.is_none() %} checked{% endif %}></td></tr>
+        </tbody>
+      </table>
+      <button type="submit" class="primary">Save models</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% for c in connections %}
+  <section class="panel" aria-labelledby="c-{{ c.id }}">
+    <header class="provider-head"><h2 id="c-{{ c.id }}">{{ c.name }}</h2>{% if c.key_saved %}<span class="badge ok">Key saved</span>{% else %}<span class="badge">No key</span>{% endif %}</header>
+    <p class="meta"><code>{{ c.base_url }}</code> · first text within {{ c.first_token_secs }} s · {{ c.models.len() }} models</p>
+    {% if c.key_unreadable %}<p class="notice error">The saved key cannot be decrypted (was SLOPSEARCH_SECRET_KEY changed?). Delete the connection and add it again.</p>{% endif %}
+    <div class="provider-actions">
+      <form method="post" action="/admin/ai/connections/{{ c.id }}/import"><button type="submit" class="compact">Import models</button></form>
+      <form method="post" action="/admin/ai/connections/{{ c.id }}/delete" data-confirm="Delete {{ c.name }} and its models?"><button type="submit" class="compact quiet danger">Delete</button></form>
+    </div>
+  </section>
+  {% endfor %}
+
+  <section class="panel" aria-labelledby="add-title">
+    <h2 id="add-title">Add a connection</h2>
+    <form method="post" action="/admin/ai/connections" class="form">
+      <label class="field">Name <input type="text" name="name" required maxlength="60" placeholder="Converge"></label>
+      <label class="field">Base URL <span class="hint">The API root, <code>/v1</code> included.</span><input type="url" name="base_url" required placeholder="https://converge.example.org/v1" spellcheck="false"></label>
+      <label class="field">API key <span class="hint">Optional; stored encrypted, never shown again.</span><input type="password" name="key" autocomplete="off"></label>
+      <label class="field">Wait for the first text (seconds) <span class="hint">Raise it for slow local models.</span><input type="number" name="first_token_secs" value="30" min="5" max="300" required></label>
+      <button type="submit" class="primary">Add and import models</button>
+    </form>
+  </section>
+</div>
+
+<aside class="side-column">
+  <section class="panel" aria-labelledby="limits-title">
+    <h2 id="limits-title">Limits</h2>
+    <p class="hint">For anonymous visitors on an open instance. Cached answers are always free; signed-in people count toward today's total but are not stopped.</p>
+    <p class="usage"><span><strong>{{ today }}</strong> fresh answers today{% if failures > 0 %}, {{ failures }} failed{% endif %}</span></p>
+    <form method="post" action="/admin/ai/limits" class="form">
+      <label class="field">Per visitor address, per hour <input type="number" name="per_ip_hour" value="{{ per_ip_hour }}" min="0" required></label>
+      <label class="field">Per day, whole instance <span class="hint">0 turns AI answers off for anonymous visitors.</span><input type="number" name="daily_cap" value="{{ daily_cap }}" min="0" required></label>
+      <button type="submit">Save limits</button>
+    </form>
+  </section>
+</aside>
+</div>
+{% endblock %}

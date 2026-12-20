@@ -1,0 +1,36 @@
+# --- Rust build output ---
+/target
+
+# --- Local data (make up) ---
+/data
+
+# --- IDE / assistant tooling ---
+.idea/
+.vscode/
+.fleet/
+.claude/
+.cursor/
+.aider*
+.continue/
+.windsurf/
+*.iml
+*.swp
+*~
+
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# --- Database dumps ---
+*.dump
+*.sql.gz
+backups/
+
+# --- OS noise / logs ---
+.DS_Store
+Thumbs.db
+*.log

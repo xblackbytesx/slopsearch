@@ -1,0 +1,64 @@
+# LOCAL BUILD of the production image, for smoke-testing it before a
+# release. Not a deployment: no reverse proxy, port published on the host.
+# Run from the repo root (reads ./.env):  make image / make up / make down
+name: slopsearch-local
+
+services:
+  slopsearch:
+    container_name: slopsearch-local
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: slopsearch:local
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    cap_drop:
+      - ALL
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://slopsearch:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@slopsearch-local-db:5432/slopsearch
+      SLOPSEARCH_BIND: 0.0.0.0:8080
+      SLOPSEARCH_ACCESS: ${SLOPSEARCH_ACCESS:-open}
+      SLOPSEARCH_SECRET_KEY: ${SLOPSEARCH_SECRET_KEY:?set SLOPSEARCH_SECRET_KEY in .env (make secret)}
+      SLOPSEARCH_PUBLIC_URL: ${SLOPSEARCH_PUBLIC_URL:-}
+      SLOPSEARCH_COOKIE_SECURE: ${SLOPSEARCH_COOKIE_SECURE:-false}
+      SLOPSEARCH_BEHIND_PROXY: "false"
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      slopsearch-local-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  slopsearch-local-db:
+    container_name: slopsearch-local-db
+    image: docker.io/library/postgres:17-alpine
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_DB: slopsearch
+      POSTGRES_USER: slopsearch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ${SLOPSEARCH_DB_DIR:-../data/postgres}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -d "$${POSTGRES_DB}" -U "$${POSTGRES_USER}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped

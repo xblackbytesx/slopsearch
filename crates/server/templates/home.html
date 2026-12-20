@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body_class %}home{% endblock %}
+{% block topbar %}<header class="topbar bare">{% include "nav.html" %}</header>{% endblock %}
+{% block main_class %}home-main{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1 class="hero-brand">{% include "logo.html" %}<span class="wordmark">slopsearch</span></h1>
+  {% include "searchbox.html" %}
+  <p class="hero-note">No tracking. No query log.</p>
+</section>
+{% if let Some(privacy) = privacy %}{% include "privacy_card.html" %}{% endif %}
+{% endblock %}

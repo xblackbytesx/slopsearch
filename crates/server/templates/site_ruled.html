@@ -1,0 +1,7 @@
+<li class="result ruled" role="status">
+  <p>{{ message }}{% if undo %}</p>
+  <form method="post" action="/prefs/site" hx-post="/prefs/site" hx-target="closest li" hx-swap="outerHTML">
+    <input type="hidden" name="domain" value="{{ domain }}">
+    <button type="submit" name="rule" value="clear" class="compact quiet">Undo</button>
+  </form>{% else %}</p>{% endif %}
+</li>

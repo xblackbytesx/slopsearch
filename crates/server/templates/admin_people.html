@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}People · slopsearch{% endblock %}
+{% block topbar %}{% include "topbar.html" %}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% let tab = "people" %}
+<header class="page-header">
+  <p class="eyebrow">Admin</p>
+  <h1>People</h1>
+  <p class="lede">{% if open %}This instance is open: anyone can search without an account. Accounts keep preferences and run the admin pages.{% else %}This instance is closed: only people with an account can search.{% endif %}</p>
+  {% include "admin_tabs.html" %}
+</header>
+<div class="with-aside">
+<section class="panel flush">
+  <header class="panel-header"><h2>Accounts</h2><span class="count">{{ users.len() }}</span></header>
+  <ul class="rows">
+    {% for u in users %}
+    <li{% if u.disabled %} class="off"{% endif %}>
+      <span class="avatar" aria-hidden="true">{{ u.initial() }}</span>
+      <div class="row-main">
+        <span class="row-title">{% if u.name.is_empty() %}{{ u.email }}{% else %}{{ u.name }}{% endif %} {% if u.me %}<span class="badge">you</span>{% endif %}{% if u.admin %}<span class="badge accent">admin</span>{% endif %}{% if u.disabled %}<span class="badge warn">disabled</span>{% endif %}</span>
+        <span class="meta">{% if !u.name.is_empty() %}{{ u.email }} · {% endif %}since <time>{{ u.created }}</time></span>
+      </div>
+      <div class="row-actions">
+        <form method="post" action="/admin/people/{{ u.id }}/role">
+          {% if u.admin %}<input type="hidden" name="role" value="user"><button type="submit" class="compact quiet">Make user</button>
+          {% else %}<input type="hidden" name="role" value="admin"><button type="submit" class="compact quiet">Make admin</button>{% endif %}
+        </form>
+        {% if !u.me %}
+          {% if u.disabled %}
+          <form method="post" action="/admin/people/{{ u.id }}/enable"><button type="submit" class="compact quiet">Enable</button></form>
+          {% else %}
+          <form method="post" action="/admin/people/{{ u.id }}/disable" data-confirm="Disable this account? They are signed out at once."><button type="submit" class="danger compact quiet">Disable</button></form>
+          {% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<aside class="side-column">
+<section class="panel">
+  <h2>Invite someone</h2>
+  <p class="hint">A one-time link, valid for 7 days. Admins can also invite and manage people.</p>
+  <div id="invite-box">
+    <form method="post" action="/admin/invites" hx-post="/admin/invites" hx-target="#invite-box" class="field-row">
+      <input type="text" name="note" placeholder="Who is it for? (optional)" maxlength="80" aria-label="Who is it for">
+      <select name="role" aria-label="Role"><option value="user">User</option><option value="admin">Admin</option></select>
+      <button type="submit" class="primary">Create link</button>
+    </form>
+  </div>
+</section>
+{% if !invites.is_empty() %}
+<section class="panel flush">
+  <header class="panel-header"><h2>Open invites</h2><span class="count">{{ invites.len() }}</span></header>
+  <ul class="rows">
+    {% for i in invites %}
+    <li id="invite-{{ i.id }}">
+      <div class="row-main">
+        <span class="row-title">{% if i.note.is_empty() %}Invite{% else %}{{ i.note }}{% endif %} <span class="badge">{{ i.role }}</span></span>
+        <span class="meta">Expires <time>{{ i.expires }}</time></span>
+      </div>
+      <div class="row-actions"><form method="post" action="/admin/invites/{{ i.id }}/delete" hx-post="/admin/invites/{{ i.id }}/delete" hx-target="#invite-{{ i.id }}" hx-swap="outerHTML"><button type="submit" class="danger compact quiet">Withdraw</button></form></div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+</aside>
+</div>
+{% endblock %}

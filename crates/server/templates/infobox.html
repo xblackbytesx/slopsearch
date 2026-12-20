@@ -1,0 +1,6 @@
+<aside class="infobox" aria-labelledby="infobox-title">
+  <h2 id="infobox-title">{{ summary.title }}</h2>
+  {% if let Some(d) = summary.description %}<p class="infobox-desc">{{ d }}</p>{% endif %}
+  <p class="infobox-extract">{{ summary.extract }}</p>
+  <p class="infobox-source"><a href="{{ summary.url }}" rel="noreferrer noopener">Wikipedia</a> <span>· CC BY-SA</span></p>
+</aside>

@@ -1,0 +1,14 @@
+<p>Your searches go from this server to these sources, never from your browser:</p>
+<ul class="source-groups">
+  {% for g in privacy.groups %}<li><strong>{{ g.label }}:</strong> {{ g.names }}</li>{% endfor %}
+</ul>
+<ul class="privacy-points">
+  <li>They see the search words and {% if privacy.all_proxied %}a proxy's address{% else if !privacy.proxied.is_empty() %}this server's address (or, for {{ privacy.proxied }}, a proxy's){% else %}this server's address{% endif %}, never yours. Everyone here shares that address and the same keys, so they cannot tell people apart.</li>
+  {% if let Some(s) = privacy.scraped %}<li>{{ s }}</li>{% endif %}
+  <li>No cookies, referrers or browser details are passed on. Result links go straight to the site, with tracking tags removed.</li>
+  <li>No search history is kept. Recent results stay in memory for 10 minutes, so a repeated search never leaves the server.</li>
+  {% if let Some((model, host)) = privacy.ai %}<li>AI answers are written by {{ model }} at {{ host }}: your search words and the top results' snippets go there (a hosted service keeps its own logs). Answers are kept and shared for up to 30 days, without your search words, so "cached" means someone here asked the same.</li>{% endif %}
+  <li>A bang such as <kbd>!w</kbd> takes your browser straight to that site with your search words: that site sees you, not this server.</li>
+  {% if privacy.icons %}<li>Site icons are fetched by this server too, so those sites see its address, not yours.</li>{% endif %}
+  <li>What no one can hide: the words themselves can say who you are, and each source keeps its own logs{% if !privacy.keeps.is_empty() %} ({{ privacy.keeps }}){% endif %}.</li>
+</ul>

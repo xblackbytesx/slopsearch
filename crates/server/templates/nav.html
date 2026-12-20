@@ -1,0 +1,9 @@
+<nav class="userbar" aria-label="Site">
+  {% if chrome.admin %}<a href="/admin">Admin</a>{% endif %}
+  <a href="/settings">Settings</a>
+  {% if let Some(label) = chrome.user %}
+  <a class="avatar" href="/settings" title="{{ label }}" aria-label="Signed in as {{ label }}">{{ chrome.initial() }}</a>
+  {% else if chrome.open %}
+  <a href="/login">Sign in</a>
+  {% endif %}
+</nav>

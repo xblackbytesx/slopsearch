@@ -1,0 +1,4 @@
+<form class="searchbox" method="get" action="/search" role="search">
+  <input type="search" name="q" value="{{ query }}" aria-label="Search" placeholder="Search privately" maxlength="400" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-search-input{% if autofocus %} autofocus{% endif %}>
+  <button type="submit" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+</form>

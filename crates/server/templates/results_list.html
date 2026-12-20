@@ -1,0 +1,33 @@
+{% if !results.is_empty() %}
+<ol class="results" hx-boost="false">
+  {% for r in results %}
+  <li class="result">
+    <p class="result-crumbs">{% if let Some(i) = r.icon %}<img class="site-icon" src="/icon/{{ i }}" alt="" width="16" height="16" loading="lazy" decoding="async">{% endif %}<span class="host">{{ r.host }}</span>{% for c in r.crumbs %}<span class="crumb">{{ c }}</span>{% endfor %}</p>
+    <h2 class="result-title"><a href="{{ r.url }}" rel="noreferrer noopener"{% if new_tab %} target="_blank"{% endif %}>{{ r.title }}</a></h2>
+    {% if !r.snippet.is_empty() || r.age.is_some() %}<p class="snippet">{% if let Some(a) = r.age %}<span class="age">{{ a }}</span>{% endif %}{{ r.snippet }}</p>{% endif %}
+    <div class="result-foot">
+      <p class="sources" aria-label="Found by">{% for s in r.sources %}<span>{{ s }}</span>{% endfor %}</p>
+      {% if let Some(site) = r.site %}
+      <details class="site-menu">
+        <summary aria-label="Options for {{ site }}" title="Options for {{ site }}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></summary>
+        <form method="post" action="/prefs/site" hx-post="/prefs/site" hx-target="closest li" hx-swap="outerHTML">
+          <input type="hidden" name="domain" value="{{ site }}">
+          <button type="submit" name="rule" value="raise">Raise {{ site }}</button>
+          <button type="submit" name="rule" value="lower">Lower {{ site }}</button>
+          <button type="submit" name="rule" value="block">Block {{ site }}</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% if !problems.is_empty() %}
+<p class="problems">Not every source answered: {% for p in problems %}{% if !loop.first %} · {% endif %}{{ p.name }} ({{ p.what }}){% endfor %}</p>
+{% endif %}
+{% if let Some(n) = next_page %}
+<div class="more" id="more-{{ n }}">
+  <a class="button" href="/search?{{ query_param }}&amp;p={{ n }}" hx-get="/search?{{ query_param }}&amp;p={{ n }}" hx-target="#more-{{ n }}" hx-swap="outerHTML" hx-push-url="false">More results</a>
+</div>
+{% endif %}
