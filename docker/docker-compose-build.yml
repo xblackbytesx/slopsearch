@@ -18,7 +18,8 @@ services:
     ports:
       - "${PORT:-8080}:8080"
     environment:
-      DATABASE_URL: postgres://slopsearch:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@slopsearch-local-db:5432/slopsearch
+      DATABASE_URL: postgres://slopsearch@slopsearch-local-db:5432/slopsearch
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       SLOPSEARCH_BIND: 0.0.0.0:8080
       SLOPSEARCH_ACCESS: ${SLOPSEARCH_ACCESS:-open}
       SLOPSEARCH_SECRET_KEY: ${SLOPSEARCH_SECRET_KEY:?set SLOPSEARCH_SECRET_KEY in .env (make secret)}

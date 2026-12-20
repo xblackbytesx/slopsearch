@@ -73,6 +73,7 @@ pub async fn stream(
         if !fresh {
             match st.answers.cached(&key).await {
                 Ok(Some(c)) => {
+                    st.answers.count_cached(&job);
                     let _ = send("meta", answers::age(c.created_at, Timestamp::now())).await
                         && send("answer", ai::render(&c.answer, &c.sources)).await
                         && send("end", "done".into()).await;
@@ -113,7 +114,7 @@ pub async fn stream(
             }
             match snap.end {
                 Some(End::Done) => {
-                    let _ = send("meta", "just now".into()).await && send("end", "done".into()).await;
+                    let _ = send("meta", fresh_meta(&snap)).await && send("end", "done".into()).await;
                     return;
                 }
                 Some(End::Failed(m)) => {
@@ -134,6 +135,18 @@ pub async fn stream(
         }
     });
     events(rx)
+}
+
+/// "just now · first words 1.2 s · 8.4 s in all" (M8 plan step 7).
+fn fresh_meta(s: &answers::Snap) -> String {
+    let mut meta = "just now".to_string();
+    if let Some(f) = s.first_ms {
+        meta.push_str(&format!(" · first words {}", slopsearch_core::stats::duration(f)));
+    }
+    if let Some(t) = s.total_ms {
+        meta.push_str(&format!(" · {} in all", slopsearch_core::stats::duration(t)));
+    }
+    meta
 }
 
 /// Regenerate: a one-time token for a fresh answer, and the card that

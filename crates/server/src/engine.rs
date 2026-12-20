@@ -19,6 +19,7 @@ use tokio::task::JoinSet;
 
 use crate::crypto::Secrets;
 use crate::providers::{self, ProviderRow};
+use crate::stats::Stats;
 
 /// Result pages stay this long.
 pub const CACHE_TTL: Duration = Duration::from_secs(600);
@@ -91,6 +92,14 @@ pub struct Page {
     pub statuses: Vec<(Kind, Status)>,
     /// Whether a next page is worth offering.
     pub more: bool,
+    /// Every asked provider's time until it answered, failed or was cut
+    /// off, and its deadline (the stats panel, M8).
+    pub elapsed: HashMap<Kind, u64>,
+    pub deadlines: HashMap<Kind, u64>,
+    /// The whole fan-out and merge, and when it ran: a cached page keeps
+    /// the numbers of the search that built it.
+    pub took_ms: u64,
+    pub at: Timestamp,
 }
 
 impl Page {
@@ -157,6 +166,7 @@ pub struct Engine {
     generation: AtomicU64,
     pool: PgPool,
     secrets: Arc<Secrets>,
+    stats: Arc<Stats>,
 }
 
 pub fn http_client(user_agent: &str) -> reqwest::Client {
@@ -186,7 +196,13 @@ fn client_builder(user_agent: &str) -> reqwest::ClientBuilder {
 impl Engine {
     /// `bases` overrides provider endpoints (tests); the rest use the real
     /// ones. Empty until `reload`.
-    pub fn new(pool: PgPool, secrets: Arc<Secrets>, contact: &str, bases: HashMap<Kind, String>) -> Self {
+    pub fn new(
+        pool: PgPool,
+        secrets: Arc<Secrets>,
+        contact: &str,
+        bases: HashMap<Kind, String>,
+        stats: Arc<Stats>,
+    ) -> Self {
         Engine {
             http: http_client(&user_agent(contact)),
             user_agent: user_agent(contact),
@@ -201,6 +217,7 @@ impl Engine {
             generation: AtomicU64::new(0),
             pool,
             secrets,
+            stats,
         }
     }
 
@@ -262,6 +279,11 @@ impl Engine {
         let live = self.live.load();
         let l = live.iter().find(|l| l.kind == Kind::Wikipedia)?;
         Some((l.http.clone(), self.base(Kind::Wikipedia).to_string()))
+    }
+
+    /// Each enabled provider's deadline in ms (Admin > Stats).
+    pub fn deadlines(&self) -> HashMap<Kind, u64> {
+        self.live.load().iter().map(|l| (l.kind, l.deadline.as_millis() as u64)).collect()
     }
 
     /// Whether any provider is switched on.
@@ -331,8 +353,12 @@ impl Engine {
     }
 
     async fn fan_out(&self, q: &SearchQuery) -> Page {
+        let started = Instant::now();
+        let at = Timestamp::now();
         let live = self.live.load_full();
         let mut statuses: Vec<(Kind, Status)> = Vec::new();
+        let mut elapsed: HashMap<Kind, u64> = HashMap::new();
+        let mut deadlines: HashMap<Kind, u64> = HashMap::new();
         let mut set = JoinSet::new();
         for l in live.iter() {
             let core = q.core();
@@ -343,6 +369,7 @@ impl Engine {
                 statuses.push((l.kind, skip));
                 continue;
             }
+            deadlines.insert(l.kind, l.deadline.as_millis() as u64);
             let http = l.http.clone();
             let (kind, deadline, q) = (l.kind, l.deadline, q.clone());
             set.spawn(async move {
@@ -360,6 +387,7 @@ impl Engine {
         let mut answered: HashMap<Kind, Vec<provider::Hit>> = HashMap::new();
         while let Some(joined) = set.join_next().await {
             let Ok((kind, outcome, ms)) = joined else { continue };
+            elapsed.insert(kind, ms);
             let status = self.settle(kind, outcome, ms, &mut answered).await;
             statuses.push((kind, status));
         }
@@ -370,7 +398,10 @@ impl Engine {
         statuses.sort_by_key(|(k, _)| Kind::ALL.iter().position(|x| x == k));
         let results = merge::merge(&lists);
         let more = !results.is_empty() && q.page < 10;
-        Page { results, statuses, more }
+        let took_ms = started.elapsed().as_millis() as u64;
+        let page = Page { results, statuses, more, elapsed, deadlines, took_ms, at };
+        self.stats.search_fresh(&page);
+        page
     }
 
     /// Whether `l` may be asked now; counts the request against its budget

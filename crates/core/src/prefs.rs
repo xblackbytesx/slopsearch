@@ -106,6 +106,12 @@ pub struct Prefs {
     /// each domain at most `MAX_RULE_DOMAIN` characters.
     #[serde(rename = "d", skip_serializing_if = "Rules::is_empty")]
     pub sites: Rules,
+    /// The search stats line is hidden (M8; shown by default).
+    #[serde(rename = "x", skip_serializing_if = "std::ops::Not::not")]
+    pub hide_stats: bool,
+    /// The stats panel was left open (M8; closed by default).
+    #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
+    pub stats_open: bool,
 }
 
 /// Personal rule domains are capped so 30 of them fit the cookie.
@@ -127,6 +133,8 @@ impl Default for Prefs {
             notice_seen: false,
             model: String::new(),
             sites: Rules::new(),
+            hide_stats: false,
+            stats_open: false,
         }
     }
 }
@@ -164,7 +172,14 @@ impl Prefs {
 
     /// From the settings form's strings. Unlike the cookie, a bad value is
     /// an error: the form only offers valid ones.
-    pub fn from_form(theme: &str, safe_search: &str, region: &str, new_tab: bool, ai: &str) -> Result<Prefs, Invalid> {
+    pub fn from_form(
+        theme: &str,
+        safe_search: &str,
+        region: &str,
+        new_tab: bool,
+        ai: &str,
+        show_stats: bool,
+    ) -> Result<Prefs, Invalid> {
         let theme = match theme {
             "auto" => Theme::Auto,
             "light" => Theme::Light,
@@ -186,7 +201,15 @@ impl Prefs {
             "on_request" => AiTrigger::OnRequest,
             _ => return Err(Invalid("AI answer setting")),
         };
-        Ok(Prefs { theme, safe_search, region: region.into(), new_tab, ai, ..Prefs::default() })
+        Ok(Prefs {
+            theme,
+            safe_search,
+            region: region.into(),
+            new_tab,
+            ai,
+            hide_stats: !show_stats,
+            ..Prefs::default()
+        })
     }
 
     fn is_valid(&self) -> bool {
@@ -248,7 +271,7 @@ mod notice_tests {
         let seen = Prefs { notice_seen: true, ..Prefs::default() };
         assert_eq!(Prefs::from_cookie(&seen.to_cookie()), seen);
         assert_eq!(Prefs::from_json(&seen.to_json()), seen);
-        assert!(!Prefs::from_form("auto", "moderate", "all", false, "auto").unwrap().notice_seen);
+        assert!(!Prefs::from_form("auto", "moderate", "all", false, "auto", true).unwrap().notice_seen);
     }
 }
 
@@ -266,6 +289,8 @@ mod tests {
             notice_seen: true,
             model: "0b9c6d2e-1111-4222-8333-944455556666:qwen3".into(),
             sites: Rules::new(),
+            hide_stats: true,
+            stats_open: true,
         }
     }
 
@@ -314,13 +339,13 @@ mod tests {
     #[test]
     fn form_is_strict() {
         assert_eq!(
-            Prefs::from_form("dark", "off", "nl-nl", true, "on_request"),
-            Ok(Prefs { notice_seen: false, model: String::new(), ..custom() })
+            Prefs::from_form("dark", "off", "nl-nl", true, "on_request", true),
+            Ok(Prefs { notice_seen: false, model: String::new(), hide_stats: false, stats_open: false, ..custom() })
         );
-        assert_eq!(Prefs::from_form("neon", "off", "nl-nl", true, "auto"), Err(Invalid("theme")));
-        assert_eq!(Prefs::from_form("dark", "off", "xx-xx", true, "auto"), Err(Invalid("region")));
-        assert_eq!(Prefs::from_form("dark", "spicy", "all", true, "auto"), Err(Invalid("safe search level")));
-        assert_eq!(Prefs::from_form("dark", "off", "all", true, "never"), Err(Invalid("AI answer setting")));
+        assert_eq!(Prefs::from_form("neon", "off", "nl-nl", true, "auto", true), Err(Invalid("theme")));
+        assert_eq!(Prefs::from_form("dark", "off", "xx-xx", true, "auto", true), Err(Invalid("region")));
+        assert_eq!(Prefs::from_form("dark", "spicy", "all", true, "auto", true), Err(Invalid("safe search level")));
+        assert_eq!(Prefs::from_form("dark", "off", "all", true, "never", true), Err(Invalid("AI answer setting")));
     }
 
     #[test]
@@ -345,7 +370,8 @@ mod site_rule_tests {
         assert_eq!(Prefs::from_cookie(&p.to_cookie()), p);
         assert_eq!(Prefs::from_json(&p.to_json()), p);
         // 30 rules on the longest domains plus the longest model.
-        let mut full = Prefs { model: "m".repeat(300), notice_seen: true, ..Prefs::default() };
+        let mut full =
+            Prefs { model: "m".repeat(300), notice_seen: true, hide_stats: true, stats_open: true, ..Prefs::default() };
         for i in 0..rules::MAX_PERSONAL {
             let d = format!("{i:02}{}.org", "a".repeat(MAX_RULE_DOMAIN - 6));
             assert!(is_personal_rule_domain(&d), "{d}");
@@ -368,5 +394,23 @@ mod site_rule_tests {
         assert_eq!(Prefs::from_cookie(&many.to_cookie()), Prefs::default());
         let raw = URL_SAFE_NO_PAD.encode(br#"{"d":{"example.org":"x"}}"#);
         assert_eq!(Prefs::from_cookie(&raw), Prefs::default());
+    }
+}
+
+#[cfg(test)]
+mod stats_tests {
+    use super::*;
+
+    #[test]
+    fn stats_prefs_default_off_round_trip_and_stay_out_of_fresh_cookies() {
+        let fresh = Prefs::default();
+        assert!(!fresh.hide_stats && !fresh.stats_open);
+        let json = String::from_utf8(URL_SAFE_NO_PAD.decode(fresh.to_cookie()).unwrap()).unwrap();
+        assert!(!json.contains("\"x\"") && !json.contains("\"w\""), "{json}");
+        let set = Prefs { hide_stats: true, stats_open: true, ..Prefs::default() };
+        assert_eq!(Prefs::from_cookie(&set.to_cookie()), set);
+        assert_eq!(Prefs::from_json(&set.to_json()), set);
+        assert!(Prefs::from_form("auto", "moderate", "all", false, "auto", false).unwrap().hide_stats);
+        assert!(!Prefs::from_form("auto", "moderate", "all", false, "auto", true).unwrap().hide_stats);
     }
 }

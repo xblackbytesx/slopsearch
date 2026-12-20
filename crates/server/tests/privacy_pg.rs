@@ -121,7 +121,9 @@ async fn egress_proxy_carries_the_traffic_and_never_falls_back() {
     let calls = s.calls("wikipedia");
     let r = b.get("/search?q=dead+proxy").await;
     assert_eq!(s.calls("wikipedia"), calls, "no direct fallback");
-    assert!(r.body.contains("Wikipedia (unavailable)"), "{}", r.body);
+    // The stats panel says so (M8; the old line is for people who hide it).
+    let row = common::stats_row(&r.body, "Wikipedia");
+    assert!(row.contains("unavailable, after") || row.contains("unavailable, at once"), "{row}");
 
     // Removed: direct again.
     assert_eq!(a.post("/admin/providers/wikipedia/proxy/delete", &[]).await.status, StatusCode::SEE_OTHER);

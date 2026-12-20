@@ -5,7 +5,8 @@ Rust + HTMX. A SearXNG replacement that should feel like DuckDuckGo: results
 first and fast, a clearly labeled AI answer on top, and a calm, polished UI.
 
 **Status: contract approved 2026-12-18; M1 and M2 built the same day, M3
-to M7 on 2026-12-19; v0.1.0 ready to tag (the owner's)** (see Milestones). Settled decisions are not reopened, only amended.
+to M7 on 2026-12-19; v0.1.0 tagged by the owner 2026-12-20; M8 (search
+stats) built 2026-12-20; version bumped to 0.2.0 for the owner to tag** (see Milestones). Settled decisions are not reopened, only amended.
 
 ## Mission
 
@@ -211,6 +212,17 @@ to M7 on 2026-12-19; v0.1.0 ready to tag (the owner's)** (see Milestones). Settl
   and `docs/slopsearch.md` (staged there, README rows left unstaged among
   the owner's own edits), release README with screenshots. Release binary
   builds (16 MB). First deployment and tag are the owner's.
+
+- **M8 Search stats: BUILT 2026-12-20.** Summary line and stats panel
+  beside the results (on by default, panel closed), per-day counts
+  flushed every minute, Admin > Stats, AI timings on the card and per
+  model, the sticky side column fixed under the top bar. 144 tests green
+  (65 core, 33 server unit, 46 Postgres integration incl. stats_pg;
+  three clean runs in a row).
+  Browser-checked at 360 and 1280 px, light and dark, 150% text, with
+  live Wikipedia and real timeouts and errors, plus Chromium's
+  protanopia, deuteranopia, tritanopia and achromatopsia simulations of
+  the panel. AI timings never seen against a real model.
 
 Later: images tab first, then news/video, page-text grounding, more AI
 features.
@@ -644,6 +656,90 @@ M7 build notes (2026-12-19):
   exits through the home line), so the doc stays generic.
 - README screenshots come from the M6 browser check; none show the AI
   card, which has only streamed scripted text so far.
+- First deployment (2026-12-20): a database password with `/` inside
+  `DATABASE_URL` failed as "invalid port number" (the URL ends its host
+  part at the `/`). Compose files pass the password as `PGPASSWORD`
+  (sqlx reads it when the URL has none) and keep it out of the URL.
+
+## M8 plan (approved 2026-12-20)
+
+Search stats for people and for the admin, AI timings included.
+
+1. **Summary line, on by default.** "Answered in 0.42 s · 4 of 5 sources
+   answered", or "Cached 3 min ago · 4 of 5 sources answered". It is the
+   `<summary>` of the stats panel; prefs `x` hides it, `w` remembers
+   whether the panel is open (closed by default; `app.js` posts the
+   toggle to `/prefs/stats`). With the line hidden, the old "Not every
+   source answered" line comes back; with it shown, that line lives in
+   the panel.
+2. **Panel.** One row per provider: name, a state glyph (shape, not only
+   color), a bar on one time axis with that provider's deadline marked,
+   and text: "412 ms · 20 results · 6 in top 10 (3 only here)", "timed out
+   (1.5 s)", "error after 230 ms: unavailable", "not asked: monthly limit
+   reached". Answered bars solid blue, timeouts hatched orange, errors
+   cross-hatched red (blue and orange stay apart for every common color
+   blindness; pattern and text carry the meaning anyway). Under the rows:
+   how many of the top 10 were found by two or more sources, server time,
+   and on a cached page when it was first searched and how long that took.
+   Bars are tiny SVGs with presentation attributes (the CSP allows no
+   inline style); all words are HTML text. A "Provider stats" link for
+   admins.
+3. **Layout.** A side column (`.serp-side`) holds the infobox and the
+   panel: sticky under the top bar on wide screens, above the results on
+   phones. Shown for every page that asked providers (results, no
+   results, no answer).
+4. **Engine.** `Page` keeps each asked provider's elapsed time and
+   deadline, the fan-out time and when it was built (cached pages show
+   the original numbers). `Server-Timing` on the results page: `search`
+   (fresh only) and `server`.
+5. **Collector (counts only, decision 5).** In memory per UTC day,
+   flushed to Postgres every minute off the request path and before the
+   Stats page reads: per provider asked, answered, timed out, failed,
+   limited, challenged, not asked, results, top-10 hits, only-here hits
+   and a latency histogram (fixed buckets 50 ms to 3 s); per day fresh
+   and cached searches, searches nobody answered and a search-time
+   histogram; per AI model fresh answers, failures, served from cache,
+   joined streams and histograms for first words and whole answer (250 ms
+   to 120 s). Never a query, address or person. Rows older than 90 days
+   go in the hourly sweep. Pure parts (buckets, percentiles, top-10
+   contribution, axis) in core `stats.rs`.
+6. **Admin > Stats.** 24 h (today), 7 days or 30 days. Instance line:
+   searches, cache hit rate, median and p95 search time. Per provider:
+   answer rate, failure split, median and p95 latency as a dot-and-whisker
+   chart against the deadline, average results, share of the top 10,
+   only-here share, a daily median sparkline (7 and 30 days), and a hint
+   when timeouts pass 10%. Per AI model: fresh, cached, joined, failed,
+   first words and whole answer median and p95.
+7. **AI card.** The meta line gains "first words 1.2 s · 8.4 s in all" for
+   a fresh or joined answer; cached answers keep "cached 2 h ago".
+8. **Sticky fix.** The side column sticks below the measured top bar
+   (`--topbar-h` from `app.js`).
+9. **Done when.** Core tests for buckets, percentiles, contribution and
+   axis; prefs tests for `x` and `w`; integration tests on the stand-in
+   (panel rows and states, cached page numbers, line hidden brings the
+   old line back, toggle endpoint, collector flush and Stats page sums,
+   AI timings counted); browser check at 360 and 1280 px, light and dark,
+   150% text, and a CVD simulation of the panel.
+
+M8 build notes (2026-12-20):
+- The axis ends strictly above the longest deadline (a 1.5 s deadline
+  sits at 75%): on the end it hid under the bar's rounded cap.
+- "In the top N" uses the page's real top (fewer than 10 results say
+  "top 5"); an error that came back at once says "at once", not "after
+  0 ms".
+- On wide screens the infobox extract clamps to 8 lines so the open
+  panel fits the sticky column; a taller column scrolls inside itself.
+- Percentiles are read from fixed buckets (interpolated), so a single
+  call shows its bucket's edge; fine for maintenance, not a stopwatch.
+- The timeout hint needs at least 10 calls in the period.
+- Local failures can come back in under 1 ms ("at once"): tests accept
+  both wordings (that race failed privacy_pg once).
+- The old "Not every source answered" line returns only when the person
+  hides the stats line; tests read provider states from the panel
+  (`common::stats_row`).
+- The browser check has no stand-in for the binary: it used live keyless
+  providers with Marginalia's deadline at 200 ms and Mwmbl behind a dead
+  proxy (about ten live requests).
 
 ## Workspace map
 
@@ -658,7 +754,8 @@ M7 build notes (2026-12-19):
   Markdown rendering), `scraped.rs` (DuckDuckGo and Bing pages, offline
   tracker-link decoding, bot-check detection), `bangs.rs` (built-in list,
   parsing, targets), `instant.rs` (calculator, unit conversions),
-  `rules.rs` (site rules: domains, precedence, re-ranking).
+  `rules.rs` (site rules: domains, precedence, re-ranking), `stats.rs`
+  (histogram buckets, percentiles, top-10 contribution, panel axis).
   `crates/core/fixtures/`: recorded provider responses.
 - `crates/server/src/`: `config.rs` (env, incl. `SLOPSEARCH_CONTACT`),
   `users.rs` (accounts, invites), `limits.rs` (login throttling, anonymous
@@ -668,13 +765,15 @@ M7 build notes (2026-12-19):
   per-provider proxy clients), `icons.rs` (guarded site-icon fetcher and
   cache), `ai.rs` (AI connections, models, settings, usage),
   `answers.rs` (answer jobs, generation, single-flight, cache, limits),
-  `sites.rs` (instance site rules and admin bangs), `infobox.rs`
+  `sites.rs` (instance site rules and admin bangs), `stats.rs` (M8
+  collector: per-day counts in memory, flush, sweep, report), `infobox.rs`
   (Wikipedia summaries, candidate matching, seen-title guard), `web/` (`mod.rs` routes, assets, CSP and Origin guard,
   `ClientAddr`; `session.rs` sessions plus the `Viewer`, `WebUser`,
   `AdminUser` extractors that enforce the access mode; `search.rs`,
   `prefs.rs`, `pages.rs`, `admin.rs`, `admin_providers.rs`, `privacy.rs`
   for the card and its dismissal, `answer.rs` for the AI card stream and
-  Regenerate, `admin_ai.rs`, `admin_sites.rs`).
+  Regenerate, `admin_ai.rs`, `admin_sites.rs`, `panel.rs` for the stats panel view,
+  `admin_stats.rs`).
 - `crates/server/templates/`, `static/` (`app.css`, `app.js`, vendored
   HTMX 2.0.11, sha256
   `d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717`, the
@@ -685,7 +784,8 @@ M7 build notes (2026-12-19):
   browser, providers pointed at a stand-in or at a dead port, never the real
   ones; `stand_in.rs` answers as every provider, as an HTTP proxy and as
   an icon source, plus `/ai/v1` as an OpenAI-compatible server),
-  `web_pg.rs`, `search_pg.rs`, `privacy_pg.rs`, `ai_pg.rs`, `scraped_pg.rs`, `polish_pg.rs`.
+  `web_pg.rs`, `search_pg.rs`, `privacy_pg.rs`, `ai_pg.rs`, `scraped_pg.rs`, `polish_pg.rs`,
+  `stats_pg.rs`.
 
 ## Build and dev workflow
 

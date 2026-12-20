@@ -1,0 +1,48 @@
+<details class="stats" data-stats{% if s.open %} open{% endif %}>
+  <summary>
+    <span class="stats-headline">{{ s.headline }}</span>
+    <span class="stats-answered">{% if s.trouble %}<svg class="glyph trouble" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.5 15 14H1z"/><path class="mark" d="M8 6v4M8 11.6v.4"/></svg>{% endif %}{{ s.answered }}</span>
+  </summary>
+  <div class="stats-body">
+    <svg class="stats-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="hatch-slow" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-bg" width="4" height="4"/><rect class="hatch-line" width="1.6" height="4"/></pattern>
+        <pattern id="hatch-error" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-bg" width="4" height="4"/><rect class="hatch-line" width="1.4" height="4"/><rect class="hatch-line" width="4" height="1.4"/></pattern>
+      </defs>
+    </svg>
+    <ol class="stats-rows">
+      {% for r in s.rows %}
+      <li class="stats-row {{ r.state }}">
+        <p class="stats-name">
+          <svg class="glyph {{ r.state }}" viewBox="0 0 16 16" role="img" aria-label="{{ r.state_label }}" focusable="false">
+            {% if r.state == "ok" %}<circle cx="8" cy="8" r="5.5"/>
+            {% else if r.state == "slow" %}<circle class="ring" cx="8" cy="8" r="5.5"/><path class="hand" d="M8 4.8V8h2.6"/>
+            {% else if r.state == "error" %}<path class="cross" d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>
+            {% else %}<path class="dash" d="M3 8h10"/>{% endif %}
+          </svg>
+          <span class="stats-source">{{ r.name }}</span>
+          <span class="stats-time">{{ r.time }}</span>
+        </p>
+        <svg class="stats-bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="track" x="0" y="0" width="100" height="10"/>
+          {% if let Some(w) = r.bar %}
+          {% if r.state == "ok" %}<rect class="fill" x="0" y="0" width="{{ w }}" height="10"/>
+          {% else if r.state == "slow" %}<rect x="0" y="0" width="{{ w }}" height="10" fill="url(#hatch-slow)"/>
+          {% else %}<rect x="0" y="0" width="{{ w }}" height="10" fill="url(#hatch-error)"/>{% endif %}
+          {% else %}<line class="none" x1="0" y1="5" x2="100" y2="5" vector-effect="non-scaling-stroke"/>
+          {% endif %}
+          {% if let Some(d) = r.deadline %}<line class="deadline" x1="{{ d }}" y1="0" x2="{{ d }}" y2="10" vector-effect="non-scaling-stroke"/>{% endif %}
+        </svg>
+        <p class="stats-detail">{{ r.detail }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="stats-axis" aria-hidden="true"><span>0</span><span>{{ s.axis_mid }}</span><span>{{ s.axis_end }}</span></p>
+    <p class="stats-legend"><svg class="key-deadline" viewBox="0 0 2 12" aria-hidden="true" focusable="false"><line x1="1" y1="0" x2="1" y2="12"/></svg> marks each source's deadline</p>
+    <ul class="stats-notes">
+      {% if let Some(a) = s.agreed %}<li>{{ a }}</li>{% endif %}
+      <li>{{ s.server }}</li>
+    </ul>
+    {% if s.admin %}<p class="stats-admin"><a href="/admin/stats">Provider stats</a></p>{% endif %}
+  </div>
+</details>

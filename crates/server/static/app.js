@@ -123,8 +123,38 @@
       es.onerror = function () { if (es.readyState !== EventSource.OPEN) done("failed"); };
     });
   }
-  document.addEventListener("DOMContentLoaded", function () { startStreams(document); });
-  document.addEventListener("htmx:load", function (e) { startStreams(e.detail.elt.parentNode || document); });
+  // The stats panel remembers whether it is open (prefs `w`). `toggle`
+  // does not bubble, hence the capture phase. Nothing to show back.
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.matches || !d.matches("details[data-stats]")) return;
+    fetch("/prefs/stats", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "open=" + (d.open ? "1" : "0")
+    }).catch(function () {});
+  }, true);
+
+  // The sticky top bar's height as --topbar-h, so sticky boxes below it
+  // (the side column) stop under the bar instead of behind it. The bar wraps
+  // to two rows on narrow screens, so it is measured, not assumed.
+  var barObserver = "ResizeObserver" in window ? new ResizeObserver(function (entries) {
+    var h = entries[0].target.getBoundingClientRect().height;
+    document.documentElement.style.setProperty("--topbar-h", Math.ceil(h) + "px");
+  }) : null;
+  function watchTopbar() {
+    if (!barObserver) return;
+    barObserver.disconnect();
+    var bar = document.querySelector(".topbar:not(.bare)");
+    if (bar) barObserver.observe(bar);
+    else document.documentElement.style.removeProperty("--topbar-h");
+  }
+  document.addEventListener("DOMContentLoaded", function () { startStreams(document); watchTopbar(); });
+  document.addEventListener("htmx:load", function (e) {
+    startStreams(e.detail.elt.parentNode || document);
+    if (e.detail.elt === document.body) watchTopbar();
+  });
   // Leaving the page (a boosted navigation swaps the body): stop listening.
   document.addEventListener("htmx:beforeSwap", function (e) {
     if (e.detail.target !== document.body) return;

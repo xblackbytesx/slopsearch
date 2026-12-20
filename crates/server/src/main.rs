@@ -45,12 +45,35 @@ async fn main() -> Result<()> {
                     }
                 }
             });
+            // Search stats: counts go to Postgres every minute, old days hourly.
+            let stats = state.stats.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+                let mut minutes = 0u32;
+                loop {
+                    tick.tick().await;
+                    if let Err(e) = stats.flush().await {
+                        tracing::warn!(error = %e, "stats flush failed; kept for the next minute");
+                    }
+                    if minutes.is_multiple_of(60)
+                        && let Err(e) = stats.sweep().await
+                    {
+                        tracing::warn!(error = %e, "stats sweep failed");
+                    }
+                    minutes = minutes.wrapping_add(1);
+                }
+            });
+            let stats = state.stats.clone();
             let app = router(state);
             let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
             tracing::info!(bind = %cfg.bind, access = ?cfg.access, "listening");
             axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
                 .with_graceful_shutdown(shutdown())
                 .await?;
+            // The last minute's counts.
+            if let Err(e) = stats.flush().await {
+                tracing::warn!(error = %e, "stats flush at shutdown failed");
+            }
         }
         ["create-admin", email] => {
             let id = users::create(&pool, email, Role::Admin).await?;

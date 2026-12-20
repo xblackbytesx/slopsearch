@@ -23,7 +23,7 @@
   {% endfor %}
 </ol>
 {% endif %}
-{% if !problems.is_empty() %}
+{% if show_problems && !problems.is_empty() %}
 <p class="problems">Not every source answered: {% for p in problems %}{% if !loop.first %} · {% endif %}{{ p.name }} ({{ p.what }}){% endfor %}</p>
 {% endif %}
 {% if let Some(n) = next_page %}

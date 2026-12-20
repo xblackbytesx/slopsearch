@@ -8,8 +8,10 @@ mod admin;
 mod admin_ai;
 mod admin_providers;
 mod admin_sites;
+mod admin_stats;
 mod answer;
 mod pages;
+mod panel;
 mod prefs;
 mod privacy;
 mod search;
@@ -49,6 +51,8 @@ pub fn routes() -> Router<AppState> {
         .route("/icon/{host}", get(search::icon))
         .route("/infobox", get(search::infobox))
         .route("/prefs/site", post(prefs::save_site))
+        .route("/prefs/stats", post(prefs::stats_toggle))
+        .route("/admin/stats", get(admin_stats::page))
         .route("/admin/sites", get(admin_sites::page))
         .route("/admin/sites/rules", post(admin_sites::save_rule))
         .route("/admin/sites/rules/delete", post(admin_sites::delete_rule))

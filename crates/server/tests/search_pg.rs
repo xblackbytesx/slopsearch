@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use common::stand_in::{Mode, marginalia, mwmbl, setup, wiki};
-use common::{Browser, Db};
+use common::{Browser, Db, stats_row};
 use slopsearch_server::Access;
 use slopsearch_server::auth::Role;
 
@@ -84,14 +84,16 @@ async fn slow_failing_and_spent_providers_do_not_sink_the_page() {
     assert!(started.elapsed() < Duration::from_millis(1500), "bounded by the deadline: {:?}", started.elapsed());
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.body.contains("Rust (programming language)"), "Wikipedia still answered");
-    assert!(r.body.contains("Marginalia (too slow)"), "{}", r.body);
-    assert!(r.body.contains("Mwmbl (monthly limit reached)"));
+    // Said in the stats panel since M8.
+    assert!(stats_row(&r.body, "Marginalia").contains("timed out"), "{}", r.body);
+    assert!(stats_row(&r.body, "Mwmbl").contains("monthly limit reached"));
     assert!(spent_until(&db, "mwmbl").await, "Mwmbl's 429 marks it spent");
 
     // Spent: not asked again this month.
     let r = b.get("/search?q=rust+again").await;
     assert_eq!(s.calls("mwmbl"), 1);
-    assert!(r.body.contains("Mwmbl (monthly limit reached)"));
+    let row = stats_row(&r.body, "Mwmbl");
+    assert!(row.contains("not asked") && row.contains("monthly limit reached"), "{row}");
     let page = admin.get("/admin/providers").await.body;
     assert!(page.contains("Used up: monthly quota used up"), "{page}");
 
@@ -122,7 +124,7 @@ async fn errors_rest_a_provider_and_failed_pages_are_not_cached() {
     b.get("/search?q=rust").await;
     let r = b.get("/search?q=rust").await;
     assert_eq!(s.calls("wikipedia"), 3, "resting");
-    assert!(r.body.contains("Wikipedia (busy)"));
+    assert!(stats_row(&r.body, "Wikipedia").contains("resting after errors"));
     // Usage rows are written off the request path.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let (errors, last): (i32, Option<String>) =
@@ -150,7 +152,7 @@ async fn monthly_budget_skips_a_provider() {
     b.get("/search?q=one").await;
     let r = b.get("/search?q=two").await;
     assert_eq!(s.calls("wikipedia"), 1);
-    assert!(r.body.contains("Wikipedia (monthly limit reached)"));
+    assert!(stats_row(&r.body, "Wikipedia").contains("its monthly budget is used up"));
     tokio::time::sleep(Duration::from_millis(300)).await;
     let page = admin.get("/admin/providers").await.body;
     assert!(page.contains(r#"value="100""#), "budget meter full: {page}");

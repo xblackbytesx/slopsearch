@@ -107,7 +107,9 @@ async fn questions_stream_a_cited_answer_and_the_next_visitor_gets_the_cache() {
     assert!(html.contains("Light scatters") && html.contains("Blue wins"), "{evs:?}");
     assert!(html.contains(r#"<a class="cite" href="https://rust-lang.org/""#), "[1] links the first result: {html}");
     assert_eq!(last(&evs, "status").as_deref(), Some("Thinking..."), "reasoning shows as Thinking");
-    assert_eq!(last(&evs, "meta").as_deref(), Some("just now"));
+    // M8: a fresh answer says how long it took.
+    let meta = last(&evs, "meta").unwrap();
+    assert!(meta.starts_with("just now · first words ") && meta.ends_with(" in all"), "{meta}");
     assert_eq!(last(&evs, "end").as_deref(), Some("done"), "non-empty, or browsers never dispatch it");
 
     // The request: the model, streaming, the sources numbered, the key.
@@ -130,6 +132,18 @@ async fn questions_stream_a_cited_answer_and_the_next_visitor_gets_the_cache() {
     assert_eq!(s.ai_calls(), 1, "cache hit");
     assert_eq!(last(&evs, "meta").as_deref(), Some("cached just now"));
     assert!(last(&evs, "answer").unwrap().contains("class=\"cite\""));
+
+    // M8: counted per model, the cache hit too, with its timings.
+    db.state().stats.flush().await.unwrap();
+    let (fresh, cached, failed, first, total): (i32, i32, i32, Vec<i32>, Vec<i32>) =
+        sqlx::query_as("SELECT fresh, cached, failed, first_ms, total_ms FROM stats_ai_daily WHERE model = 'm-small'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!((fresh, cached, failed), (1, 1, 0));
+    assert_eq!((first.iter().sum::<i32>(), total.iter().sum::<i32>()), (1, 1));
+    let stats = a.get("/admin/stats").await.body;
+    assert!(stats.contains(r#"<span class="model-name">m-small</span>"#), "{stats}");
 
     // The privacy text names the model and its host.
     let sources = a.get("/settings").await.body;

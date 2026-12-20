@@ -14,6 +14,7 @@ use slopsearch_core::rules::{self, Rules};
 use slopsearch_core::{bangs, instant, links, query};
 
 use super::answer::AiCard;
+use super::panel::{self, StatsPanel};
 use super::privacy::Privacy;
 use super::session::Viewer;
 use super::{Chrome, ClientAddr, html, is_htmx};
@@ -96,6 +97,8 @@ struct ResultsPage {
     ask: Option<String>,
     instant: Option<instant::Answer>,
     infobox: Option<InfoboxView>,
+    /// The search stats line and panel (M8), unless the person hid it.
+    stats: Option<StatsPanel>,
 }
 
 /// The list and its "More results" button: the whole page shows it, and a
@@ -109,6 +112,9 @@ struct ResultList {
     /// `q=...` for the next page's link, already encoded.
     query_param: String,
     next_page: Option<u32>,
+    /// The "Not every source answered" line: only when the stats panel,
+    /// which says the same and more, is hidden.
+    show_problems: bool,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +132,7 @@ pub async fn results(
     headers: HeaderMap,
     Query(sp): Query<SearchParams>,
 ) -> Page {
+    let began = Instant::now();
     let Some(text) = sp.q.as_deref().and_then(query::normalize) else {
         return Ok(Redirect::to("/").into_response());
     };
@@ -152,6 +159,7 @@ pub async fn results(
         new_tab,
         query_param: query_param.clone(),
         next_page: None,
+        show_problems: false,
     };
     if !st.engine.has_providers() {
         return html(ResultsPage {
@@ -165,12 +173,18 @@ pub async fn results(
             ask: None,
             instant,
             infobox: None,
+            stats: None,
         });
     }
 
     let key = st.engine.cache_key(&sq);
-    let found = match st.engine.cached(&key).await {
-        Some(p) => p,
+    let cached = st.engine.cached(&key).await;
+    let from_cache = cached.is_some();
+    let found = match cached {
+        Some(p) => {
+            st.stats.search_cached();
+            p
+        }
         None => {
             // Decision 11: anonymous visitors on an open instance pay with
             // tokens for searches that leave the server; cached ones are free.
@@ -187,6 +201,7 @@ pub async fn results(
                     ask: None,
                     instant,
                     infobox: None,
+                    stats: None,
                 })?;
                 // HTMX does not swap a 4xx: boosted navigations get the
                 // same page with a 200.
@@ -209,7 +224,8 @@ pub async fn results(
         rules::apply(&found.results, &instance, &v.prefs.sites)
     };
     let icons = st.icons.enabled().then_some(&*st.icons);
-    let list = list_of(&found, &shown, new_tab, query_param, page, icons);
+    let mut list = list_of(&found, &shown, new_tab, query_param, page, icons);
+    list.show_problems = v.prefs.hide_stats;
     if more_click {
         return html(list);
     }
@@ -238,7 +254,39 @@ pub async fn results(
         }
     }
     let infobox = if shape == Shape::Results && page == 1 { infobox_of(&st, &shown, &text).await } else { None };
-    html(ResultsPage { chrome, query: text, autofocus: false, shape, list, privacy, ai_card, ask, instant, infobox })
+    let stats = (!v.prefs.hide_stats).then(|| {
+        panel::panel(
+            &found,
+            from_cache,
+            began.elapsed().as_millis() as u64,
+            v.prefs.stats_open,
+            chrome.admin,
+            jiff::Timestamp::now(),
+        )
+    });
+    let mut resp = html(ResultsPage {
+        chrome,
+        query: text,
+        autofocus: false,
+        shape,
+        list,
+        privacy,
+        ai_card,
+        ask,
+        instant,
+        infobox,
+        stats,
+    })?;
+    // For browser developer tools: the search (fresh only) and all server time.
+    let timing = if from_cache {
+        format!("server;dur={}", began.elapsed().as_millis())
+    } else {
+        format!("search;desc=\"providers and merge\";dur={}, server;dur={}", found.took_ms, began.elapsed().as_millis())
+    };
+    if let Ok(h) = axum::http::HeaderValue::from_str(&timing) {
+        resp.headers_mut().insert("server-timing", h);
+    }
+    Ok(resp)
 }
 
 /// A 303 to the bang's site; boosted (HTMX) requests get `HX-Redirect`,
@@ -350,7 +398,7 @@ fn list_of(
         .collect();
     let problems =
         p.statuses.iter().filter_map(|(k, s)| s.problem().map(|what| Problem { name: k.name(), what })).collect();
-    ResultList { results, problems, new_tab, query_param, next_page: p.more.then_some(page + 1) }
+    ResultList { results, problems, new_tab, query_param, next_page: p.more.then_some(page + 1), show_problems: true }
 }
 
 /// A site icon (see `icons`): 404 unless icons are on and the host was on a

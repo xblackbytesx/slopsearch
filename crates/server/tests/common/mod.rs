@@ -187,3 +187,12 @@ fn encode(s: &str) -> String {
     }
     out
 }
+
+/// The stats panel's row for a source (M8), up to the end of its item.
+#[allow(dead_code)]
+pub fn stats_row<'a>(page: &'a str, name: &str) -> &'a str {
+    let needle = format!("<span class=\"stats-source\">{name}</span>");
+    let start = page.find(&needle).unwrap_or_else(|| panic!("a stats row for {name}: {page}"));
+    let end = start + page[start..].find("</li>").expect("the row ends");
+    &page[start..end]
+}

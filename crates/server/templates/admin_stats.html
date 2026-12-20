@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Stats · slopsearch{% endblock %}
+{% block topbar %}{% include "topbar.html" %}{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% let tab = "stats" %}
+<header class="page-header">
+  <p class="eyebrow">Admin</p>
+  <h1>Stats</h1>
+  <p class="lede">How each source and AI model did, to keep them healthy. Counts per day only: no searches, addresses or people are kept. Days older than 90 are deleted.</p>
+  {% include "admin_tabs.html" %}
+</header>
+
+<nav class="period" aria-label="Period">
+  <a href="/admin/stats"{% if days == 1 %} aria-current="page"{% endif %}>Today</a>
+  <a href="/admin/stats?days=7"{% if days == 7 %} aria-current="page"{% endif %}>7 days</a>
+  <a href="/admin/stats?days=30"{% if days == 30 %} aria-current="page"{% endif %}>30 days</a>
+</nav>
+
+<section class="tiles" aria-label="Searches">
+  <div class="tile"><p class="tile-label">Searches</p><p class="tile-value">{{ search.searches }}</p><p class="tile-note">{{ search.fresh }} asked the sources</p></div>
+  <div class="tile"><p class="tile-label">From the cache</p><p class="tile-value">{{ search.hit_rate }}</p><p class="tile-note">{{ search.cached }} served without asking anyone</p></div>
+  <div class="tile"><p class="tile-label">Search time</p><p class="tile-value">{% if let Some(m) = search.median %}{{ m }}{% else %}–{% endif %}</p><p class="tile-note">median{% if let Some(p) = search.p95 %}, 95% within {{ p }}{% endif %}</p></div>
+  <div class="tile"><p class="tile-label">Nobody answered</p><p class="tile-value">{{ search.unanswered }}</p><p class="tile-note">searches without a single source</p></div>
+</section>
+
+<section class="stack" aria-labelledby="sources-title">
+  <h2 id="sources-title">Sources</h2>
+  {% if providers.is_empty() %}
+  <p class="hint">No searches in this period yet.</p>
+  {% else %}
+  <p class="hint stat-key">
+    <span><svg class="key" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><circle class="k-median" cx="6" cy="6" r="4"/></svg> median</span>
+    <span><svg class="key" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path class="k-p95" d="M6 1.5 10.5 6 6 10.5 1.5 6z"/></svg> 95% of answers within</span>
+    <span><svg class="key" viewBox="0 0 4 12" aria-hidden="true" focusable="false"><line class="k-deadline" x1="2" y1="0" x2="2" y2="12"/></svg> deadline</span>
+  </p>
+  <div class="stat-sources">
+  {% for p in providers %}
+  <article class="panel stat-source" aria-labelledby="src-{{ loop.index }}">
+    <header class="stat-head">
+      <h3 id="src-{{ loop.index }}">{{ p.name }}</h3>
+      {% if let Some(pts) = p.spark %}
+      <svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="{{ p.spark_label }}" focusable="false"><polyline points="{{ pts }}" vector-effect="non-scaling-stroke"/></svg>
+      {% endif %}
+    </header>
+
+    <div class="stat-line">
+      <p><strong>{{ p.answer_rate }}</strong> answered <span class="meta">({{ p.answered }} of {{ p.asked }} calls{% if p.skipped > 0 %}; {{ p.skipped }} not asked{% endif %})</span></p>
+      <svg class="meter" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="track" width="100" height="8"/><rect class="fill" width="{{ p.answer_bar }}" height="8"/></svg>
+      {% if !p.failures.is_empty() %}<p class="meta">{{ p.failures }}</p>{% endif %}
+    </div>
+
+    <div class="stat-line">
+      <p>Response time: {% if let Some(m) = p.median %}<strong>{{ m }}</strong> median{% if let Some(q) = p.p95 %}, 95% within <strong>{{ q }}</strong>{% endif %}{% else %}no answers yet{% endif %}{% if let Some(d) = p.deadline %} <span class="meta">(deadline {{ d }})</span>{% endif %}</p>
+      <svg class="latency" viewBox="-8 0 416 18" aria-hidden="true" focusable="false">
+        <line class="axis" x1="0" y1="9" x2="400" y2="9"/>
+        <line class="tick" x1="200" y1="6" x2="200" y2="12"/>
+        {% if let Some(d) = p.deadline_x %}<line class="deadline" x1="{{ d }}" y1="1" x2="{{ d }}" y2="17"/>{% endif %}
+        {% if let (Some(a), Some(b)) = (p.median_x.as_ref(), p.p95_x.as_ref()) %}<line class="whisker" x1="{{ a }}" y1="9" x2="{{ b }}" y2="9"/>{% endif %}
+        {% if let Some(b) = p.p95_x %}<path class="p95" d="M{{ b }} 3.5l5.5 5.5-5.5 5.5-5.5-5.5z"/>{% endif %}
+        {% if let Some(a) = p.median_x %}<circle class="median" cx="{{ a }}" cy="9" r="5"/>{% endif %}
+      </svg>
+      <p class="latency-axis" aria-hidden="true"><span>0</span><span>1.5 s</span><span>3 s</span></p>
+    </div>
+
+    <div class="stat-line">
+      <p>Top 10 share: <strong>{{ p.top_share }}</strong> <span class="meta">({{ p.only_share }} found only here; {{ p.avg_results }} results per answer)</span></p>
+      <svg class="meter" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="track" width="100" height="8"/><rect class="fill top" width="{{ p.top_bar }}" height="8"/></svg>
+    </div>
+
+    {% if let Some(h) = p.hint %}<p class="notice">{{ h }}</p>{% endif %}
+  </article>
+  {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="stack" aria-labelledby="ai-title">
+  <h2 id="ai-title">AI answers</h2>
+  {% if ai.is_empty() %}
+  <p class="hint">No AI answers in this period yet.</p>
+  {% else %}
+  <div class="table-scroll">
+  <table class="stat-ai">
+    <thead><tr><th scope="col">Model</th><th scope="col">Fresh</th><th scope="col">From cache</th><th scope="col">Joined</th><th scope="col">Failed</th><th scope="col">First words <span class="meta">median · p95</span></th><th scope="col">Whole answer <span class="meta">median · p95</span></th></tr></thead>
+    <tbody>
+      {% for a in ai %}
+      <tr><th scope="row"><span class="model-name">{{ a.model }}</span></th><td>{{ a.fresh }}</td><td>{{ a.cached }}</td><td>{{ a.joined }}</td><td>{{ a.failed }}</td><td>{{ a.first }}</td><td>{{ a.total }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hint">Joined: a second person asked the same while the answer was being written, and shared it.</p>
+  {% endif %}
+</section>
+{% endblock %}

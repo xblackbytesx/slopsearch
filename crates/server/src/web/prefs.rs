@@ -87,17 +87,42 @@ pub struct PrefsForm {
     ai: String,
     /// The AI model (`<connection>:<model>`), empty for the default.
     model: Option<String>,
+    /// A checkbox: the search stats line (M8).
+    show_stats: Option<String>,
 }
 
 pub async fn save(State(st): State<AppState>, v: Viewer, Form(f): Form<PrefsForm>) -> Page {
-    let mut prefs = Prefs::from_form(&f.theme, &f.safe_search, &f.region, f.new_tab.is_some(), &f.ai)
-        .map_err(|e| AppError::bad(e.to_string()))?;
+    let mut prefs =
+        Prefs::from_form(&f.theme, &f.safe_search, &f.region, f.new_tab.is_some(), &f.ai, f.show_stats.is_some())
+            .map_err(|e| AppError::bad(e.to_string()))?;
     // Not on the form: kept as it was.
     prefs.notice_seen = v.prefs.notice_seen;
+    prefs.stats_open = v.prefs.stats_open;
     prefs.sites = v.prefs.sites.clone();
     // Only a model people may pick; anything else means the default.
     prefs.model = f.model.filter(|m| st.answers.choices().iter().any(|r| &r.pref_id() == m)).unwrap_or_default();
     let mut resp = Redirect::to("/settings?saved=prefs").into_response();
+    if let Some(c) = store(&st, v.user.as_ref(), &prefs).await? {
+        resp.headers_mut().insert(SET_COOKIE, c);
+    }
+    Ok(resp)
+}
+
+#[derive(Deserialize)]
+pub struct StatsToggle {
+    /// "1" when the panel was opened, anything else when closed.
+    open: String,
+}
+
+/// Remembers whether the stats panel is open (M8 plan step 1): `app.js`
+/// posts each toggle. Nothing to show back.
+pub async fn stats_toggle(State(st): State<AppState>, v: Viewer, Form(f): Form<StatsToggle>) -> Page {
+    let open = f.open == "1";
+    let mut resp = axum::http::StatusCode::NO_CONTENT.into_response();
+    if v.prefs.stats_open == open {
+        return Ok(resp);
+    }
+    let prefs = Prefs { stats_open: open, ..v.prefs.clone() };
     if let Some(c) = store(&st, v.user.as_ref(), &prefs).await? {
         resp.headers_mut().insert(SET_COOKIE, c);
     }

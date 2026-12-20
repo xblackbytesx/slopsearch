@@ -13,4 +13,5 @@ pub mod query;
 pub mod rules;
 pub mod scraped;
 pub mod secrets;
+pub mod stats;
 pub mod text;

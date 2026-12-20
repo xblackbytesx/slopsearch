@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::ai::{Connection, Model};
 use crate::clock::{self, Ts};
 use crate::crypto::Secrets;
+use crate::stats::Stats;
 
 /// The whole answer must arrive within this, whatever the model.
 pub const TOTAL: Duration = Duration::from_secs(120);
@@ -70,6 +71,9 @@ pub struct Snap {
     pub text: Arc<String>,
     pub thinking: bool,
     pub end: Option<End>,
+    /// Time to the first words, and to the end (M8 plan step 7).
+    pub first_ms: Option<u64>,
+    pub total_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,10 +110,11 @@ pub struct Answers {
     jobs: moka::sync::Cache<String, Arc<Job>>,
     flights: Mutex<HashMap<String, watch::Receiver<Snap>>>,
     per_ip: Mutex<HashMap<Option<IpAddr>, (f64, Instant)>>,
+    stats: Arc<Stats>,
 }
 
 impl Answers {
-    pub fn new(pool: PgPool, secrets: Arc<Secrets>, user_agent: &str) -> Self {
+    pub fn new(pool: PgPool, secrets: Arc<Secrets>, user_agent: &str, stats: Arc<Stats>) -> Self {
         Answers {
             pool,
             secrets,
@@ -119,7 +124,13 @@ impl Answers {
             jobs: moka::sync::Cache::builder().max_capacity(20_000).time_to_live(JOB_TTL).build(),
             flights: Mutex::new(HashMap::new()),
             per_ip: Mutex::new(HashMap::new()),
+            stats,
         }
+    }
+
+    /// Counts a cached answer served (the stream handler serves it).
+    pub fn count_cached(&self, job: &Job) {
+        self.stats.ai_cached(&job.model.model);
     }
 
     pub fn http(&self) -> &reqwest::Client {
@@ -245,6 +256,7 @@ impl Answers {
     pub fn start_or_join(self: &Arc<Self>, key: &str, job: Arc<Job>, gate: Gate) -> Start {
         let mut flights = self.flights.lock().expect("lock");
         if let Some(rx) = flights.get(key) {
+            self.stats.ai_joined(&job.model.model);
             return Start::Join(rx.clone());
         }
         if let Gate::Anonymous { addr, cap_reached } = gate {
@@ -261,8 +273,12 @@ impl Answers {
         let me = self.clone();
         let key = key.to_string();
         tokio::spawn(async move {
-            let end = me.generate(&job, &tx).await;
+            let started = Instant::now();
+            let end = me.generate(&job, &tx, started).await;
             let failed = end.is_err();
+            let total_ms = started.elapsed().as_millis() as u64;
+            let first_ms = tx.borrow().first_ms;
+            me.stats.ai_fresh(&job.model.model, failed, first_ms, total_ms);
             let text = tx.borrow().text.clone();
             if let Ok(()) = end
                 && let Some(ttl) =
@@ -276,7 +292,10 @@ impl Answers {
                 tracing::warn!(error = %e, "could not count the answer");
             }
             // Listeners see the end before the flight disappears.
-            tx.send_modify(|s| s.end = Some(end.err().map_or(End::Done, End::Failed)));
+            tx.send_modify(|s| {
+                s.total_ms = Some(total_ms);
+                s.end = Some(end.err().map_or(End::Done, End::Failed));
+            });
             me.flights.lock().expect("lock").remove(&key);
         });
         Start::Started(rx)
@@ -308,7 +327,7 @@ impl Answers {
     }
 
     /// Writes one answer into `tx`. Errors are worded for the card.
-    async fn generate(&self, job: &Job, tx: &watch::Sender<Snap>) -> Result<(), String> {
+    async fn generate(&self, job: &Job, tx: &watch::Sender<Snap>, began: Instant) -> Result<(), String> {
         let (system, user) = ai::prompt(&job.query, &job.region, &job.sources);
         let body = serde_json::json!({
             "model": job.model.model,
@@ -360,7 +379,10 @@ impl Answers {
                             return Err("The answer was far too long.".into());
                         }
                         let snapshot = Arc::new(text.clone());
-                        tx.send_modify(|s| s.text = snapshot);
+                        tx.send_modify(|s| {
+                            s.text = snapshot;
+                            s.first_ms.get_or_insert(began.elapsed().as_millis() as u64);
+                        });
                     }
                     Chunk::Thinking => {
                         if !tx.borrow().thinking {

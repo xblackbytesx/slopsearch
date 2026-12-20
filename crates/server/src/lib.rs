@@ -14,6 +14,7 @@ pub mod infobox;
 pub mod limits;
 pub mod providers;
 pub mod sites;
+pub mod stats;
 pub mod users;
 pub mod web;
 
@@ -58,6 +59,8 @@ pub struct AppState {
     pub sites: Arc<sites::Sites>,
     /// Wikipedia summaries beside the results.
     pub infobox: Arc<infobox::Infobox>,
+    /// Search and AI answer counts per day (M8).
+    pub stats: Arc<stats::Stats>,
 }
 
 impl AppState {
@@ -74,11 +77,18 @@ impl AppState {
         bases: std::collections::HashMap<slopsearch_core::provider::Kind, String>,
     ) -> Self {
         let secrets = Arc::new(crypto::Secrets::new(secret_key));
+        let stats = Arc::new(stats::Stats::new(pool.clone()));
         Self {
-            engine: Arc::new(engine::Engine::new(pool.clone(), secrets.clone(), contact, bases)),
+            engine: Arc::new(engine::Engine::new(pool.clone(), secrets.clone(), contact, bases, stats.clone())),
             searches: Arc::new(limits::SearchLimiter::default()),
             icons: Arc::new(icons::Icons::new(&engine::user_agent(contact), None)),
-            answers: Arc::new(answers::Answers::new(pool.clone(), secrets.clone(), &engine::user_agent(contact))),
+            answers: Arc::new(answers::Answers::new(
+                pool.clone(),
+                secrets.clone(),
+                &engine::user_agent(contact),
+                stats.clone(),
+            )),
+            stats,
             sites: Arc::new(sites::Sites::new(pool.clone())),
             infobox: Arc::new(infobox::Infobox::default()),
             pool,

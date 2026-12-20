@@ -54,6 +54,7 @@
     {% endif %}
 
     <label class="choice"><input type="checkbox" name="new_tab" value="1"{% if prefs.new_tab %} checked{% endif %}> <span>Open results in a new tab</span></label>
+    <label class="choice"><input type="checkbox" name="show_stats" value="1"{% if !prefs.hide_stats %} checked{% endif %}> <span>Show search stats <span class="hint">how fast each source answered, beside the results</span></span></label>
 
     <button type="submit" class="primary">Save preferences</button>
   </form>
