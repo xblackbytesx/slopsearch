@@ -150,11 +150,15 @@ impl WebUser {
 
 pub struct ToLogin {
     htmx: bool,
+    /// A program asked for JSON: a login page is no use to it.
+    json: bool,
 }
 
 impl IntoResponse for ToLogin {
     fn into_response(self) -> Response {
-        if self.htmx {
+        if self.json {
+            super::json::problem(axum::http::StatusCode::UNAUTHORIZED, "this instance needs an account")
+        } else if self.htmx {
             // A redirect would be followed by the XHR and swapped into a
             // fragment; tell HTMX to navigate the whole page instead.
             ([("hx-redirect", "/login")], "").into_response()
@@ -169,7 +173,7 @@ impl FromRequestParts<AppState> for WebUser {
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Self::Rejection> {
         let htmx = parts.headers.contains_key("hx-request");
-        WebUser::load(parts, st).await.ok().flatten().ok_or(ToLogin { htmx })
+        WebUser::load(parts, st).await.ok().flatten().ok_or(ToLogin { htmx, json: false })
     }
 }
 
@@ -191,7 +195,7 @@ impl FromRequestParts<AppState> for Viewer {
         let user = WebUser::load(parts, st).await.ok().flatten();
         match user {
             Some(u) => Ok(Viewer { prefs: u.prefs.clone(), user: Some(u) }),
-            None if st.access == Access::Closed => Err(ToLogin { htmx }),
+            None if st.access == Access::Closed => Err(ToLogin { htmx, json: super::json::wanted(&parts.uri) }),
             None => Ok(Viewer {
                 user: None,
                 prefs: read_cookie(parts, PREFS_COOKIE).map(|c| Prefs::from_cookie(&c)).unwrap_or_default(),

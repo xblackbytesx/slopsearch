@@ -1,5 +1,7 @@
 //! The home page, the results page and the OpenSearch description.
 
+use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::Instant;
 
 use askama::Template;
@@ -17,7 +19,7 @@ use super::answer::AiCard;
 use super::panel::{self, StatsPanel};
 use super::privacy::Privacy;
 use super::session::Viewer;
-use super::{Chrome, ClientAddr, html, is_htmx};
+use super::{Chrome, ClientAddr, html, is_htmx, json};
 use crate::engine::{Page as EnginePage, SearchQuery};
 use crate::error::{WebError, escape};
 use crate::icons::Icons;
@@ -123,6 +125,51 @@ pub struct SearchParams {
     p: Option<u32>,
     /// The Ask button: answer even when the trigger would not.
     ask: Option<u8>,
+    /// `json`, and the SearXNG parameters that go with it (decision 13).
+    format: Option<String>,
+    pageno: Option<String>,
+    safesearch: Option<String>,
+    language: Option<String>,
+    categories: Option<String>,
+}
+
+/// From the cache, or from the providers; whether it was cached comes
+/// along. None: an anonymous visitor on an open instance is out of tokens
+/// for searches that leave the server (decision 11); cached ones are free.
+async fn find(st: &AppState, v: &Viewer, addr: Option<IpAddr>, sq: SearchQuery) -> Option<(Arc<EnginePage>, bool)> {
+    let key = st.engine.cache_key(&sq);
+    if let Some(p) = st.engine.cached(&key).await {
+        st.stats.search_cached();
+        return Some((p, true));
+    }
+    if st.access == Access::Open && v.user.is_none() && !st.searches.allow(addr, Instant::now()) {
+        return None;
+    }
+    Some((st.engine.search(key, sq).await, false))
+}
+
+/// The same search for a program: no bangs, no AI answer, no page extras.
+async fn json_results(st: &AppState, v: &Viewer, addr: Option<IpAddr>, sp: &SearchParams) -> Response {
+    let Some(text) = sp.q.as_deref().and_then(query::normalize) else {
+        return json::problem(StatusCode::BAD_REQUEST, "no query");
+    };
+    if json::nothing_for(sp.categories.as_deref()) {
+        return json::results(&text, &[], None);
+    }
+    if !st.engine.has_providers() {
+        return json::problem(StatusCode::SERVICE_UNAVAILABLE, "no search sources are turned on");
+    }
+    let sq = SearchQuery {
+        text: text.clone(),
+        region: json::region(sp.language.as_deref()).unwrap_or_else(|| v.prefs.region.clone()),
+        safe: json::safe_search(sp.safesearch.as_deref()).unwrap_or(v.prefs.safe_search),
+        page: sp.pageno.as_deref().and_then(|p| p.parse().ok()).unwrap_or(1).clamp(1, 10),
+    };
+    let Some((found, _)) = find(st, v, addr, sq).await else {
+        return json::problem(StatusCode::TOO_MANY_REQUESTS, "too many searches, try again in a minute");
+    };
+    let shown = rules::apply(&found.results, &st.sites.rules(), &v.prefs.sites);
+    json::results(&text, &shown, Some(&found))
 }
 
 pub async fn results(
@@ -133,6 +180,9 @@ pub async fn results(
     Query(sp): Query<SearchParams>,
 ) -> Page {
     let began = Instant::now();
+    if sp.format.as_deref() == Some("json") {
+        return Ok(json_results(&st, &v, addr, &sp).await);
+    }
     let Some(text) = sp.q.as_deref().and_then(query::normalize) else {
         return Ok(Redirect::to("/").into_response());
     };
@@ -177,41 +227,26 @@ pub async fn results(
         });
     }
 
-    let key = st.engine.cache_key(&sq);
-    let cached = st.engine.cached(&key).await;
-    let from_cache = cached.is_some();
-    let found = match cached {
-        Some(p) => {
-            st.stats.search_cached();
-            p
+    let Some((found, from_cache)) = find(&st, &v, addr, sq).await else {
+        let mut r = html(ResultsPage {
+            chrome,
+            query: text,
+            autofocus: false,
+            shape: Shape::Limited,
+            list: empty_list(),
+            privacy: None,
+            ai_card: None,
+            ask: None,
+            instant,
+            infobox: None,
+            stats: None,
+        })?;
+        // HTMX does not swap a 4xx: boosted navigations get the same page
+        // with a 200.
+        if !is_htmx(&headers) {
+            *r.status_mut() = StatusCode::TOO_MANY_REQUESTS;
         }
-        None => {
-            // Decision 11: anonymous visitors on an open instance pay with
-            // tokens for searches that leave the server; cached ones are free.
-            let limited = st.access == Access::Open && v.user.is_none() && !st.searches.allow(addr, Instant::now());
-            if limited {
-                let mut r = html(ResultsPage {
-                    chrome,
-                    query: text,
-                    autofocus: false,
-                    shape: Shape::Limited,
-                    list: empty_list(),
-                    privacy: None,
-                    ai_card: None,
-                    ask: None,
-                    instant,
-                    infobox: None,
-                    stats: None,
-                })?;
-                // HTMX does not swap a 4xx: boosted navigations get the
-                // same page with a 200.
-                if !is_htmx(&headers) {
-                    *r.status_mut() = StatusCode::TOO_MANY_REQUESTS;
-                }
-                return Ok(r);
-            }
-            st.engine.search(key, sq).await
-        }
+        return Ok(r);
     };
 
     // Site rules apply after the shared cache: the instance's for everyone

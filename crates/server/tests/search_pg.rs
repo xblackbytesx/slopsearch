@@ -177,6 +177,83 @@ async fn identical_searches_share_one_fan_out() {
     db.drop().await;
 }
 
+fn parsed(r: &common::Resp) -> serde_json::Value {
+    assert!(r.headers["content-type"].to_str().unwrap().starts_with("application/json"), "{:?}", r.headers);
+    serde_json::from_str(&r.body).unwrap()
+}
+
+#[tokio::test]
+async fn programs_get_searxng_json_from_the_same_search() {
+    let Some((db, s)) = setup(Access::Open).await else { return };
+    let mut b = Browser::new(db.app());
+    // As Hermes asks.
+    let r = b.get("/search?q=rust&format=json&pageno=1").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let v = parsed(&r);
+    assert_eq!(v["query"], "rust");
+    let results = v["results"].as_array().unwrap();
+    assert_eq!(v["number_of_results"], results.len());
+    let rust = results.iter().find(|x| x["url"] == "https://rust-lang.org/").expect("merged as on the page");
+    assert_eq!(rust["engines"], serde_json::json!(["marginalia", "mwmbl"]));
+    assert!(rust["title"].as_str().is_some_and(|t| !t.is_empty()) && rust["content"].is_string());
+    let scores: Vec<f64> = results.iter().map(|x| x["score"].as_f64().unwrap()).collect();
+    assert!(scores.is_sorted_by(|a, b| a >= b), "best first, for programs that sort by score: {scores:?}");
+    assert_eq!(v["unresponsive_engines"], serde_json::json!([]));
+    assert_eq!(s.calls("wikipedia"), 1);
+
+    // As Odysseus asks: its engines and plain language are ignored, and the
+    // cache is shared with the page.
+    let odysseus = "/search?q=rust&format=json&language=en&safesearch=1&categories=general&engines=google%2Cbrave";
+    assert_eq!(parsed(&b.get(odysseus).await)["results"], v["results"]);
+    assert!(b.get("/search?q=rust").await.body.contains("rust-lang.org"));
+    assert_eq!(s.calls("wikipedia"), 1, "one search for all three");
+
+    // Images: nothing, and nobody is asked.
+    let v = parsed(&b.get("/search?q=cats&format=json&categories=images").await);
+    assert_eq!(v["results"], serde_json::json!([]));
+    assert_eq!(s.calls("wikipedia"), 1);
+
+    // A bang is no redirect here; no query is an error, in JSON.
+    assert_eq!(b.get("/search?q=%21w+rust&format=json").await.status, StatusCode::OK);
+    let r = b.get("/search?q=&format=json").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(parsed(&r)["error"], "no query");
+
+    // A source that fails is named.
+    s.set("mwmbl", Mode::Status(500, "down".into()));
+    let v = parsed(&b.get("/search?q=another&format=json").await);
+    assert_eq!(v["unresponsive_engines"], serde_json::json!([["mwmbl", "unavailable"]]));
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn json_keeps_the_access_mode_site_rules_and_rate_limit() {
+    let Some((db, s)) = setup(Access::Closed).await else { return };
+    db.person("admin@example.org", Role::Admin).await;
+    let r = Browser::new(db.app()).get("/search?q=rust&format=json").await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(parsed(&r)["error"].as_str().unwrap().contains("account"));
+    assert_eq!(s.calls("wikipedia"), 0);
+    let mut a = Browser::signed_in(db.app(), "admin@example.org").await;
+    let r = a.post("/admin/sites/rules", &[("domain", "rust-lang.org"), ("rule", "block")]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let r = a.get("/search?q=rust&format=json").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(!r.body.contains("https://rust-lang.org/") && r.body.contains("wikipedia.org"), "{}", r.body);
+    db.drop().await;
+
+    let Some((db, _s)) = setup(Access::Open).await else { return };
+    let mut b = Browser::new(db.app());
+    for i in 0..30 {
+        assert_eq!(b.get(&format!("/search?q=query+{i}&format=json")).await.status, StatusCode::OK, "search {i}");
+    }
+    let r = b.get("/search?q=one+more&format=json").await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(parsed(&r)["error"].is_string());
+    assert_eq!(b.get("/search?q=query+3&format=json").await.status, StatusCode::OK, "cached ones stay free");
+    db.drop().await;
+}
+
 #[tokio::test]
 async fn anonymous_fresh_searches_are_rate_limited() {
     let Some((db, s)) = setup(Access::Open).await else { return };

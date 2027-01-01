@@ -33,6 +33,8 @@ Postgres.
 - **Infobox**: a Wikipedia summary when the search names an article.
 - **Fast**: repeated searches come from memory in well under a millisecond;
   a fresh one waits for the slowest provider, never for the AI.
+- **For your agents too**: `/search?format=json` answers like SearXNG, so
+  programs that can use SearXNG can use this.
 - **Open or closed**: anyone may search without an account, or only
   invited people. Fresh searches and AI answers are rate-limited for
   anonymous visitors.
@@ -79,6 +81,19 @@ streamed AI answer. slopsearch compresses its own pages.
 
 The [privacybox operator notes](https://github.com/xblackbytesx/privacybox/blob/master/docs/slopsearch.md)
 cover a Traefik deployment, providers, the Converge connection and backups.
+
+## Use it from other programs
+
+Give a program that supports SearXNG (Hermes, Odysseus and others) this
+server's address as its SearXNG URL, without `/search`. Check it with:
+
+```sh
+curl "https://search.example.org/search?q=rust&format=json"
+```
+
+It gives web results only; asking for images gives an empty list. The rate
+limit for anonymous visitors applies, and on a closed instance programs get
+a 401.
 
 ## Siblings
 

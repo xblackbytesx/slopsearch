@@ -10,6 +10,7 @@ mod admin_providers;
 mod admin_sites;
 mod admin_stats;
 mod answer;
+mod json;
 mod pages;
 mod panel;
 mod prefs;

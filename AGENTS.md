@@ -6,7 +6,8 @@ first and fast, a clearly labeled AI answer on top, and a calm, polished UI.
 
 **Status: contract approved 2026-12-18; M1 and M2 built the same day, M3
 to M7 on 2026-12-19; v0.1.0 tagged by the owner 2026-12-20; M8 (search
-stats) built 2026-12-20; version bumped to 0.2.0 for the owner to tag** (see Milestones). Settled decisions are not reopened, only amended.
+stats) built 2026-12-20 and tagged v0.2.0; SearXNG-style JSON (decision 13)
+built 2027-01-01; version bumped to 0.3.0 for the owner to tag** (see Milestones). Settled decisions are not reopened, only amended.
 
 ## Mission
 
@@ -156,6 +157,24 @@ stats) built 2026-12-20; version bumped to 0.2.0 for the owner to tag** (see Mil
 12. *settled* **Web search only in v1.** Images are the first tab after v1:
     they would spend the scarce Brave credit a second time and need a
     thumbnail proxy and grid of their own.
+
+13. *settled* **SearXNG-style JSON for programs (2027-01-01, owner).**
+    `/search?format=json` answers in SearXNG's shape, so agents that know
+    SearXNG (Hermes, Odysseus) only need this server's address. Always on:
+    it gives nothing the page does not.
+    - Same search, cache, site rules, access mode and rate limit as the
+      page (11). Closed: 401 in JSON, as those programs cannot sign in. No
+      AI answer, no bang redirects, no infobox.
+    - Used: `q`, `pageno`, `safesearch`, and `language` when it names a
+      country (`nl-NL`). Ignored: `engines` (the admin decides, 4),
+      `time_range` and a plain language, as no provider call carries them.
+    - Categories with only images, videos and the like give an empty list
+      and ask nobody (12); the rest, `news` included, is web search.
+    - Sources that did not answer are in `unresponsive_engines`. Dates are
+      left out: providers only say "2 days ago".
+    - Odysseus repeats a search without results up to three times with other
+      parameters; those repeats come from the cache.
+    - CSV and RSS are not offered; any other `format` gets the page.
 
 ## Milestones
 
@@ -770,6 +789,7 @@ M8 build notes (2026-12-20):
   (Wikipedia summaries, candidate matching, seen-title guard), `web/` (`mod.rs` routes, assets, CSP and Origin guard,
   `ClientAddr`; `session.rs` sessions plus the `Viewer`, `WebUser`,
   `AdminUser` extractors that enforce the access mode; `search.rs`,
+  `json.rs` (SearXNG-style answers, decision 13),
   `prefs.rs`, `pages.rs`, `admin.rs`, `admin_providers.rs`, `privacy.rs`
   for the card and its dismissal, `answer.rs` for the AI card stream and
   Regenerate, `admin_ai.rs`, `admin_sites.rs`, `panel.rs` for the stats panel view,
